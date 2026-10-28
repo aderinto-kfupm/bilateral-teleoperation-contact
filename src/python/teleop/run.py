@@ -15,6 +15,8 @@ import json
 import os
 import time
 from dataclasses import replace
+from itertools import pairwise
+
 import numpy as np
 
 from . import config
@@ -93,9 +95,13 @@ class DualSense:
         print(f"[sim] using controller: {self.js.get_name()}")
         self.phase, self.last_rumble = "manual", 0.0
 
+    @staticmethod
+    def _deadzone(v):
+        return 0.0 if abs(v) < 0.08 else v
+
     def __call__(self, t, obs):
         self.pg.event.pump()
-        ax = lambda i: (lambda v: 0.0 if abs(v) < 0.08 else v)(self.js.get_axis(i))
+        ax = lambda i: self._deadzone(self.js.get_axis(i))
         engaged = self.clutch is None or self.js.get_button(self.clutch)
         u = np.array([ax(0), -ax(1), -ax(3)]) * self.speed if engaged else np.zeros(3)
         if obs and t - self.last_rumble > 0.03:
@@ -187,7 +193,7 @@ class Overlay:
         import pybullet as p
         self.p, self.s, self.name, self.ids = p, scene, name, {}
         pts = [[x, 0, scene.surface_height_normal(x)[0] + 0.002] for x in np.linspace(X0, X1, 40)]
-        for a, b in zip(pts[:-1], pts[1:]):
+        for a, b in pairwise(pts):
             p.addUserDebugLine(a, b, [1, 1, 0], 3)
         p.resetDebugVisualizerCamera(0.7, 35, -30, [0.55, 0, scene.surface_top])
 
@@ -240,7 +246,7 @@ def metrics(name, rows, P):
         fn_std=r2(fn[contact].std() if contact.any() else 0),
         fn_rms_err=r2(np.sqrt(np.mean((fn[contact] - P.f_des) ** 2))) if P.f_des > 0 and contact.any() else None,
         t_above_fth_s=r2((fn > P.f_th).sum() * dt), t_above_fstop_s=r2((fn > P.f_stop).sum() * dt),
-        contact_loss_count=int(len(runs)), contact_loss_total_s=r2(lost.sum() * dt), contact_loss_max_s=r2(max_loss_s),
+        contact_loss_count=len(runs), contact_loss_total_s=r2(lost.sum() * dt), contact_loss_max_s=r2(max_loss_s),
         path_err_rms_mm=r2(path_err * 1e3), coverage_pct=r2(100 * len(covered) / 20),
         cue_hf_rms=r2(np.sqrt(np.mean(d(a_vib) ** 2))),                       # H1: feedback variation [1/s]
         cmd_osc_rms=r2(np.sqrt(np.mean(d(c("u_z")[tr]) ** 2))),               # H1: operator-command oscillation [m/s^2]

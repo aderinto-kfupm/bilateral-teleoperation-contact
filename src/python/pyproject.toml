@@ -16,3 +16,6 @@ packages = ["teleop"]
 
 [tool.ruff]
 line-length = 100
+
+[tool.ruff.lint]
+ignore = ["C408"]  # dict(key=...) is the readable form for the many log/metric records

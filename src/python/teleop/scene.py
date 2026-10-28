@@ -5,6 +5,7 @@ joint-position-controlled arm, probe-surface contact wrench reconstructed from c
 and a ground-truth surface normal for scoring the online normal estimate.
 """
 import os
+
 import numpy as np
 import pybullet as p
 import pybullet_data
