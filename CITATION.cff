@@ -10,5 +10,5 @@ authors:
 version: 0.1.0
 date-released: 2026-01-01
 license: MIT
-repository-code: "https://github.com/abdurrahman-aderinto/bilateral-teleoperation-for-surface-contact-tasks"
+repository-code: "https://github.com/aderinto-kfupm/bilateral-teleoperation-contact"
 # doi: "10.5281/zenodo.0000000"   # add after archiving a release on Zenodo
