@@ -141,7 +141,9 @@ install and tests). Main changes from the Phase 3 code in `src/python/teleop/`:
 * **Own DLS inverse kinematics** with SO(3) log-map orientation error and a null-space posture task (redundancy
   resolution); per-surface rest pose.
 * **Simulation studies** (`python -m bteleop.studies all`): surfaces x methods, gains, R2 press speed, force-estimate
-  robustness, curved surfaces. Figures and tables: [`bteleop/docs/studies/`](bteleop/docs/studies/).
+  robustness, curved surfaces, path guidance. Figures and tables: [`bteleop/docs/studies/`](bteleop/docs/studies/).
+* **Path guidance (`Xguide`, shared control)**: a guidance virtual fixture scales the sideways stick motion and
+  pulls the reference back onto the path; with a drifting operator the path error drops from ~20 mm to ~3 mm.
 
 ```bat
 cd bteleop

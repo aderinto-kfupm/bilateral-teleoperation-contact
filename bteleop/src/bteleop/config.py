@@ -28,7 +28,8 @@ class TaskConfig:
     settle_s: float = 2.0             # time to servo to the start pose before the trial (and to tare) [s]
     f_fail: float = 20.0              # damage limit on the normal force [N]
     loss_fail_s: float = 1.0          # longest allowed contact gap after first contact [s]
-    coverage_min: float = 0.90        # fraction of 20 path segments touched in contact
+    coverage_min: float = 0.90        # fraction of 20 path segments touched in contact and on the path
+    path_tol: float = 0.020           # a segment counts as covered only within this distance of the path [m]
     timeout_s: float = 40.0           # human trials (wall letters: 90 s); scripted runs use their own
 
 
@@ -57,6 +58,10 @@ class ControlConfig:
     # Force tracking (curved-surface extension)
     f_des: float = 5.0                # [N]
     k_force: float = 0.004            # integral gain on the force error [m/s per N]
+    # Guidance virtual fixture (path-guidance extension, shared control)
+    guide_c: float = 0.2              # gain on the sideways stick velocity (1 = free, 0 = hard fixture)
+    guide_k: float = 3.0              # pull back onto the path [1/s]
+    guide_preview: float = 0.010      # fixture direction = towards the path point this far ahead [m] (corners)
 
 
 @dataclass

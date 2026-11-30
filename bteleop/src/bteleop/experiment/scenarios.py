@@ -11,10 +11,12 @@ METHODS = {
     "X": (Mode(feedback="virtual", saturation=True, force_track=True, normal="est"), True),
     "Xfixed": (Mode(feedback="virtual", saturation=True, force_track=True, normal="fixed"), True),
     "Xoracle": (Mode(feedback="virtual", saturation=True, force_track=True, normal="oracle"), True),
+    # extension: X + guidance virtual fixture toward the path (shared control)
+    "Xguide": (Mode(feedback="virtual", saturation=True, force_track=True, normal="est", guide=True), True),
 }
 SCENARIOS = METHODS                     # backwards-compatible name
 PAPER = ["baseline", "A", "B", "C"]
-EXTENSION = ["X", "Xfixed", "Xoracle"]
+EXTENSION = ["X", "Xfixed", "Xoracle", "Xguide"]
 
 DESCRIPTION = {
     "baseline": "position teleop, no admittance, no cue (visual only)",
@@ -24,4 +26,5 @@ DESCRIPTION = {
     "X": "C + force tracking (5 N) along the estimated normal",
     "Xfixed": "as X with the surface's nominal normal",
     "Xoracle": "as X with the true normal",
+    "Xguide": "X + guidance virtual fixture: sideways stick motion damped and pulled back onto the path",
 }

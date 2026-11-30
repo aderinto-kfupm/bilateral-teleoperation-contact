@@ -49,3 +49,21 @@ def test_no_cue_in_free_space_and_none_in_baseline():
     assert out["a_vib"] < 0.02 and out["a_trig"] < 0.02
     _, _, out = wall_run(Mode(admittance=False, feedback="none"), push=1.0)
     assert out["a_vib"] == 0 and out["a_trig"] == 0
+
+
+def test_guidance_fixture_damps_sideways_motion_and_pulls_back():
+    """Path along +x at y = 0; the operator pushes diagonally. Free (X): the reference drifts in y.
+    Fixture (Xguide): the sideways part is scaled by guide_c and pulled back, so y stays near the path."""
+    cfg = Config()
+    ref = (np.zeros(3), np.array([1.0, 0.0, 0.0]))
+    end_y = {}
+    for guide in (False, True):
+        ctrl = Controller(cfg, Mode(guide=guide), [0.0, 0.0, 0.05])
+        u = OperatorInput(vx=0.03, vy=0.03)
+        for _ in range(int(2.0 / cfg.sim.dt)):
+            out = ctrl.step(u, np.zeros(3), ctrl.p_c, path_ref=(np.array([ctrl.p_base[0], 0, 0]), ref[1]))
+        end_y[guide] = out["p_raw"][1]
+        assert abs(out["p_raw"][0] - 0.06) < 1e-3          # motion along the path is untouched
+    assert abs(end_y[False] - 0.06) < 1e-3
+    # steady state of y' = c v_y - k y  ->  y = c v_y / k = 0.2 * 0.03 / 3 = 2 mm
+    assert abs(end_y[True] - cfg.ctrl.guide_c * 0.03 / cfg.ctrl.guide_k) < 3e-4

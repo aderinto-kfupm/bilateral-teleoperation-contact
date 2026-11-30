@@ -7,6 +7,8 @@
   [4] admittance (Eqs. 5-7)          Md p~'' + KD p~' + KP p~ = f_e - f_d ,  p_c = p_d - p~
   [8] virtual feedback (Eq. 12)      f_h = Kh (p_h - p_c) + Dh p~'      (unsaturated error)
   [9] cue map (Eq. 16)               a_vib, a_trig from the feedback force of the scenario
+  [G] guidance fixture (extension)   admittance-type virtual fixture on the stick velocity (shared control):
+                                     v = t t^T v + c_perp (I - t t^T) v + k_g e_perp     (Abbott & Okamura)
 
 Frames: everything is in the robot base frame and the tool orientation is fixed, so R = I in Eqs. (4)-(7).
 f_e is the force the robot exerts on the surface; n points out of the surface, so pressing gives n.f_e < 0
@@ -28,6 +30,7 @@ class Mode:
     feedback: str = "virtual"       # "none" | "measured" (paper A) | "virtual" (paper B, C)
     force_track: bool = False       # extension: regulate f_n to f_des, operator steers tangentially
     normal: str = "fixed"           # "fixed" (surface's nominal n0) | "est" (from force and motion) | "oracle" (true)
+    guide: bool = False             # extension: guidance virtual fixture toward the path (shared control)
 
 
 class Controller:
@@ -66,9 +69,28 @@ class Controller:
         return self.n0
 
     # --------------------------------------------------------------- step
-    def step(self, u, f_e, tip, tip_vel=np.zeros(3), n_true=None, v_world=None):
+    # -------------------------------------------------------------- guide
+    def _guide(self, vt, n, path_ref):
+        """Guidance virtual fixture (admittance type): keep the stick velocity along the path tangent t,
+        scale the sideways part by c_perp, and add a pull k_g * e_perp back onto the path.
+        c_perp = 1, k_g = 0 is free motion; c_perp = 0 is a hard fixture (motion only along t)."""
+        g = self.c
+        pt, t = (np.asarray(a, float) for a in path_ref)
+        t = t - (t @ n) * n
+        nt = np.linalg.norm(t)
+        if nt < 1e-9:
+            return vt
+        t /= nt
+        v_par = (vt @ t) * t
+        e = pt - self.p_base
+        e = e - (e @ n) * n - (e @ t) * t              # sideways deviation only, in the tangent plane
+        return v_par + g.guide_c * (vt - v_par) + g.guide_k * e
+
+    # --------------------------------------------------------------- step
+    def step(self, u, f_e, tip, tip_vel=np.zeros(3), n_true=None, v_world=None, path_ref=None):
         """u: OperatorInput; f_e: (estimated) force on the surface [N]; tip: measured probe centre (FK);
-        v_world: the stick's tangential velocity in world axes (default: stick x/y = world x/y).
+        v_world: the stick's tangential velocity in world axes (default: stick x/y = world x/y);
+        path_ref: (nearest path point, path tangent) for the guidance fixture.
         Returns a dict of signals."""
         c, m, dt = self.c, self.m, self.dt
         f_e = np.asarray(f_e, float)
@@ -80,6 +102,8 @@ class Controller:
         # [1] operator input -> p_raw (tangential motion projected on the surface plane)
         v = np.array([u.vx, u.vy, 0.0]) if v_world is None else np.asarray(v_world, float)
         vt = v - (n @ v) * n
+        if m.guide and path_ref is not None:
+            vt = self._guide(vt, n, path_ref)
         self.p_base = self.p_base + vt * dt
         if m.force_track and self.touched:
             # extension: an outer integral loop on the force error moves the normal reference

@@ -2,23 +2,23 @@
 
 ## Surfaces x methods, scripted operator: peak true normal force [N] (x = fail)
 
-| surface | baseline | A | B | C | X | Xfixed | Xoracle |
-|---|---|---|---|---|---|---|---|
-| plate | 109.5 x | 25.3 x | 25.3 x | 12.3 | 8.9 | 8.7 | 8.7 |
-| slope | 109.4 x | 25.2 x | 25.2 x | 12.3 | 8.9 | 8.8 | 8.8 |
-| cylinder | 171.1 x | 50.5 x | 50.5 x | 35.1 x | 9.1 | 9.1 | 8.7 |
-| dome | 130.4 x | 31.0 x | 31.0 x | 14.0 | 8.8 | 8.8 | 8.9 |
-| wall | 108.3 x | 25.2 x | 25.2 x | 12.3 | 9.0 | 8.8 | 8.8 |
+| surface | baseline | A | B | C | X | Xfixed | Xoracle | Xguide |
+|---|---|---|---|---|---|---|---|---|
+| plate | 109.5 x | 25.3 x | 25.3 x | 12.3 | 8.9 | 8.7 | 8.7 | 8.9 |
+| slope | 109.4 x | 25.2 x | 25.2 x | 12.3 | 8.9 | 8.8 | 8.8 | 8.9 |
+| cylinder | 171.2 x | 50.5 x | 50.5 x | 35.0 x | 9.1 | 9.1 | 8.7 | 9.1 |
+| dome | 130.4 x | 31.0 x | 31.0 x | 14.0 | 8.8 | 8.8 | 8.9 | 8.7 |
+| wall | 109.2 x | 25.3 x | 25.3 x | 12.3 | 9.0 | 8.8 | 8.8 | 9.0 |
 
 ## Surfaces x methods, reactive operator: peak true normal force [N] (x = fail)
 
-| surface | baseline | A | B | C | X | Xfixed | Xoracle |
-|---|---|---|---|---|---|---|---|
-| plate | 109.5 x | 13.7 | 14.9 | 12.3 | 8.9 | 8.7 | 8.7 |
-| slope | 109.4 x | 13.7 | 14.9 | 12.2 | 8.9 | 8.8 | 8.8 |
-| cylinder | 171.1 x | 27.1 x | 27.1 x | 27.1 x | 9.1 | 9.1 | 8.7 |
-| dome | 130.4 x | 14.4 | 15.7 | 12.8 | 8.8 | 8.8 | 8.9 |
-| wall | 108.3 x | 13.8 | 14.9 | 12.2 | 9.0 | 8.8 | 8.8 |
+| surface | baseline | A | B | C | X | Xfixed | Xoracle | Xguide |
+|---|---|---|---|---|---|---|---|---|
+| plate | 109.5 x | 13.7 | 14.9 | 12.3 | 8.9 | 8.7 | 8.7 | 8.9 |
+| slope | 109.4 x | 13.7 | 14.9 | 12.2 | 8.9 | 8.8 | 8.8 | 8.9 |
+| cylinder | 171.2 x | 27.1 x | 27.1 x | 27.1 x | 9.1 | 9.1 | 8.7 | 9.1 |
+| dome | 130.4 x | 14.4 | 15.7 | 12.8 | 8.8 | 8.8 | 8.9 | 8.7 |
+| wall | 109.2 x | 13.8 | 14.9 | 12.2 | 9.0 | 8.8 | 8.8 | 9.0 |
 
 ## Gain study (plate, scripted operator, R2 fully pressed = 20 mm)
 
@@ -172,3 +172,20 @@ Theory for A: f = K_eq x depth, K_eq = K_P K_e/(K_P + K_e), K_e = 5000 N/m.
 | dome | X | 8.833 | 4.701 | 0.431 | 2.059 | 1.887 | pass |
 | dome | Xfixed | 8.833 | 5.307 | 0.472 | 16.512 | 1.911 | pass |
 | dome | Xoracle | 8.872 | 4.933 | 0.261 | 0.0 | 1.222 | pass |
+
+## Path guidance (shared control): X vs Xguide, operator with sideways drift (3 seeds)
+
+| surface | drift | method | path err RMS [mm] | path err max [mm] | peak [N] | time [s] | pass |
+|---|---|---|---|---|---|---|---|
+| dome | 0.0 | X | 1.9 | 8.9 | 8.8 | 14.1 | 3/3 |
+| dome | 0.0 | Xguide | 0.9 | 2.3 | 8.7 | 14.0 | 3/3 |
+| dome | 1.0 | X | 11.4 | 21.2 | 8.9 | 11.9 | 3/3 |
+| dome | 1.0 | Xguide | 1.8 | 4.5 | 8.7 | 13.0 | 3/3 |
+| dome | 2.0 | X | 20.6 | 34.6 | 8.9 | 10.3 | 0/3 |
+| dome | 2.0 | Xguide | 2.9 | 7.6 | 8.7 | 11.6 | 3/3 |
+| wall | 0.0 | X | 1.9 | 4.6 | 9.0 | 26.2 | 3/3 |
+| wall | 0.0 | Xguide | 1.2 | 3.5 | 9.0 | 27.2 | 3/3 |
+| wall | 1.0 | X | 10.1 | 24.2 | 9.0 | 19.7 | 3/3 |
+| wall | 1.0 | Xguide | 2.0 | 4.9 | 9.0 | 26.0 | 3/3 |
+| wall | 2.0 | X | 18.8 | 40.9 | 9.0 | 15.1 | 2/3 |
+| wall | 2.0 | Xguide | 3.0 | 6.6 | 9.0 | 22.2 | 3/3 |

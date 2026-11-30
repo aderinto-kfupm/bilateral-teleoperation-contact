@@ -133,7 +133,7 @@ it appears in every camera. Every scenario gets the same views, so the compariso
 
 The probe starts 30 mm above the yellow line. Lower it with the right stick until it touches, press R2 to keep
 contact, and follow the line to its end (x = 0.45 to 0.65 m) within 40 s. A trial **passes** if the end is reached
-with at least 90 % of the line touched in contact, the true normal force never exceeds **20 N**, contact is never
+with at least 90 % of the line touched in contact (within 20 mm of the path), the true normal force never exceeds **20 N**, contact is never
 lost for more than **1 s**, and no joint reaches its limit.
 
 ### Scenarios
@@ -147,6 +147,7 @@ lost for more than **1 s**, and no joint reaches its limit.
 | Cc | cylinder | as C | from f_h |
 | X | cylinder | C + force tracking (5 N) + estimated normal | from f_h |
 | Xfixed / Xoracle | cylinder | as X, normal fixed vertical / true | from f_h |
+| Xguide | any | X + guidance virtual fixture (shared control): sideways stick motion scaled by 0.2 and pulled back onto the path at 3 /s | from f_h |
 
 ### Where the force comes from, and its direction
 
@@ -179,7 +180,7 @@ on a curved surface: the saturation level is a fixed height while the surface ri
 ## Simulation studies
 
 ```bat
-python -m bteleop.studies all        :: ~15 min; or: surfaces | gains | press | estimate | curved
+python -m bteleop.studies all        :: ~20 min; or: surfaces | gains | press | estimate | curved | guide
 ```
 
 Results, figures and tables go to `results/studies/` (`summary.md` collects every table). The figures and tables
@@ -193,6 +194,7 @@ from our run are committed in [`docs/studies/`](docs/studies/) ([summary](docs/s
 | press speed | C's transient peak falls from 25 N (R2 fully pressed in 0.05 s) to 11 N (1 s); it passes from ~0.15 s. Saturation cannot bound the transient before f_th is reached (as the paper notes). |
 | estimate | controller on the estimate vs on the true force: peaks and means within 0.2 N (X peaks ~2 N higher from the 17 ms observer lag). Model mass error: 0.3 N (+-1 %), 0.5 N (+-3 %), 1-1.5 N (+-10 %) RMS error, all trials pass. Torque noise 0.3 Nm: ~0.8 N RMS error, which falsely triggers "contact" at the 0.5 N threshold; with a 1.5 N threshold every trial passes. K_O: 20/s lags (6 N errors at contact), 200/s amplifies noise; 60/s is the compromise. |
 | curved | cylinder: C 35 N (fail); X with estimated normal 5.0 +- 0.6 N; fixed normal drifts 8.5 -> 2.5 N; true normal 5.0 +- 0.3 N. Dome: C 14 N; X 4.7 N; normal error 2 deg (estimated) vs 17 deg (fixed). |
+| guide | operator whose stick drifts sideways (as in our human dome trials). Drift 2x the tangential speed: X path error 21 mm RMS on the dome (0/3 pass), 19 mm on the wall (2/3); Xguide 3 mm on both (3/3), force unchanged (~5 N). |
 
 ### Design notes and deviations from the paper
 
@@ -218,7 +220,7 @@ from our run are committed in [`docs/studies/`](docs/studies/) ([summary](docs/s
 | 2 | PyBullet scene (plate, cylinder) and joint-torque force observer | done |
 | 3 | Controller: Eqs. (3), (5)-(7), (10)-(12), (16), normal estimation, force tracking | done; unit tests |
 | 4 | Trials: 8 scenarios; scripted / reactive / keyboard / DualSense operators; reset; logs; dashboards | done |
-| 5 | Surfaces (slope, dome, wall letters) and simulation studies: gains, press speed, estimate robustness, curved | done |
+| 5 | Surfaces (slope, dome, wall letters) and simulation studies: gains, press speed, estimate robustness, curved, path guidance | done |
 | 6 | User trials with the team (DualSense), Phase 4+5 report and slides | next |
 
 ## Layout
@@ -233,7 +235,7 @@ src/bteleop/estimation/force_observer.py   momentum observer: motor torques -> f
 src/bteleop/control/controller.py          control law
 src/bteleop/experiment/                    scenarios, trial loop, metrics, plots
 src/bteleop/run.py                         command line (trials)
-src/bteleop/studies.py                     simulation studies (gains, press speed, estimate, surfaces, curved)
+src/bteleop/studies.py                     simulation studies (gains, press speed, estimate, surfaces, curved, guide)
 tools/test_dualsense.py                    hardware check
 tests/                                     observer vs true force; control-law checks on an ideal wall
 ```

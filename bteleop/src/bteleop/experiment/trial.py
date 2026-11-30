@@ -180,19 +180,35 @@ class Overlay:
 
 class Progress:
     """Monotone progress along the path: nearest path point searched forward from the last one (a closed path
-    such as the dome ring does not finish at the start)."""
+    such as the dome ring does not finish at the start). The arc length may grow by at most 1.2 x the distance
+    the tip has moved (+2 mm), so a tip that cuts across the path (e.g. between letters) cannot skip ahead."""
 
     def __init__(self, S, window=0.03):
-        self.S, self.k = S, 0
+        self.S, self.k, self.last = S, 0, None
         self.win = max(5, int(np.searchsorted(S.s_path, window)))
 
     def update(self, tip):
         S = self.S
         c = S.closest(tip)[0]
-        hi = min(len(S.path), self.k + self.win)
+        if self.last is None:
+            self.last, self.budget = c.copy(), 0.0
+        self.budget += 1.2 * float(np.linalg.norm(c - self.last))
+        self.last = c.copy()
+        s_max = S.s_path[self.k] + self.budget + 0.002
+        hi = min(len(S.path), self.k + self.win, int(np.searchsorted(S.s_path, s_max, side="right")))
+        hi = max(hi, self.k + 1)
         j = self.k + int(np.argmin(np.linalg.norm(S.path[self.k:hi] - c, axis=1)))
+        self.budget = max(0.0, self.budget - (S.s_path[j] - S.s_path[self.k]))
         self.k = j
         return j, float(np.linalg.norm(S.path[j] - c))
+
+
+def _path_ref(S, k, c):
+    """(nearest path point, fixture direction) for the guidance fixture. The direction points to the path
+    point guide_preview ahead, so at a sharp corner (letters) it already turns into the next stroke."""
+    j = min(len(S.path) - 1, int(np.searchsorted(S.s_path, S.s_path[k] + c.guide_preview)))
+    d = S.path[j] - S.path[k]
+    return S.path[k], (d if np.linalg.norm(d) > 1e-6 else S.tangent[k])
 
 
 def run_trial(cfg, name, device, gui=False, hud=False, force_source="estimated", verbose=True,
@@ -246,7 +262,7 @@ def run_trial(cfg, name, device, gui=False, hud=False, force_source="estimated",
                 sc.close()
                 return None, None
             v_world = u.vx * S.e1 + u.vy * S.e2
-            out = ctrl.step(u, f_ctrl, tip, vel, n_true, v_world=v_world)
+            out = ctrl.step(u, f_ctrl, tip, vel, n_true, v_world=v_world, path_ref=_path_ref(S, k, cfg.ctrl))
             margin = sc.command_tip(out["p_c"])
             if haptic:
                 device.render(out["a_vib"], out["a_trig"])

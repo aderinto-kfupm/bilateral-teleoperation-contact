@@ -16,7 +16,8 @@ def metrics(rows, cfg, info):
     runs = (np.where(edges == -1)[0] - np.where(edges == 1)[0]) * dt
     max_loss = float(runs.max()) if len(runs) else 0.0
     bins = np.linspace(0, L, 21)                                   # 20 equal pieces of the path
-    covered = len(np.unique(np.clip(np.digitize(s[contact], bins), 1, 20))) if contact.any() else 0
+    on = contact & (col["path_err"] <= task.path_tol)              # in contact AND on the path
+    covered = len(np.unique(np.clip(np.digitize(s[on], bins), 1, 20))) if on.any() else 0
 
     reasons = []
     if not done:
@@ -46,6 +47,7 @@ def metrics(rows, cfg, info):
         t_above_fth_s=r3((fn > cfg.ctrl.f_th).sum() * dt),
         contact_loss_max_s=r3(max_loss), contact_loss_total_s=r3(lost.sum() * dt), coverage_pct=5 * covered,
         path_err_rms_mm=r3(1e3 * np.sqrt(np.mean(col["path_err"][in_c] ** 2))),
+        path_err_max_mm=r3(1e3 * col["path_err"][in_c].max()),
         sat_pct=r3(100 * col["saturated"].mean()), cue_rate_rms=r3(np.sqrt(np.mean(d ** 2))) if len(d) else 0,
         force_est_rms_err=r3(np.sqrt(np.mean(est_err ** 2))), force_est_max_err=r3(est_err.max()),
         normal_err_mean_deg=r3(col["normal_err_deg"][contact].mean()) if contact.any() else None,

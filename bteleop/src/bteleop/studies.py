@@ -6,6 +6,7 @@
   python -m bteleop.studies press        # how fast R2 is pressed -> transient overshoot
   python -m bteleop.studies estimate     # joint-torque estimate vs ideal force; model error, torque noise, K_O
   python -m bteleop.studies curved       # force traces of C vs X (estimated / fixed / true normal) on curved surfaces
+  python -m bteleop.studies guide        # X vs Xguide (path-guidance virtual fixture) for a wandering operator
 
 Writes results/studies/<study>/ (runs.csv, figures) and results/studies/summary.md (all tables).
 """
@@ -35,7 +36,7 @@ F_TH, F_FAIL = 10.0, 20.0
 
 
 def trial(method="C", surface="plate", reactive=False, push=1.0, press_s=0.3, force="estimated", ctrl=None,
-          observer=None, keep_rows=False, contact_thr=None):
+          observer=None, keep_rows=False, contact_thr=None, wander=0.0, seed=0):
     cfg = Config()
     cfg.sim.surface = surface
     if contact_thr is not None:
@@ -43,7 +44,7 @@ def trial(method="C", surface="plate", reactive=False, push=1.0, press_s=0.3, fo
     if ctrl:
         cfg.ctrl = replace(cfg.ctrl, **ctrl)
     cfg.task.timeout_s = 15.0 + SURFACES[surface](0.0).length / 0.025
-    dev = Scripted(cfg, push=push, reactive=reactive, press_s=press_s)
+    dev = Scripted(cfg, push=push, reactive=reactive, press_s=press_s, wander=wander, seed=seed)
     rows, info = run_trial(cfg, method, dev, force_source=force, observer=observer, verbose=False)
     m = metrics(rows, cfg, info)
     m.update(method=method, operator=dev.name)
@@ -313,8 +314,90 @@ def study_curved():
                    for r in runs]))
 
 
+def study_guide():
+    """Shared control: the guidance fixture (Xguide) against X for an operator whose stick drifts sideways."""
+    surfs, wanders, seeds, meths = ("dome", "wall"), (0.0, 1.0, 2.0), (0, 1, 2), ("X", "Xguide")
+    runs, traces = [], {}
+    for surf in surfs:
+        for w in wanders:
+            for meth in meths:
+                for sd in seeds:
+                    m, rows = trial(meth, surf, wander=w, seed=sd, keep_rows=True)
+                    m.update(wander=w, seed=sd)
+                    runs.append(m)
+                    if sd == 0 and w == 2.0:
+                        traces[(surf, meth)] = rows
+                    print(f"  {surf:5s} wander {w:.1f} {meth:6s} seed {sd} {'PASS' if m['success'] else 'FAIL'} "
+                          f"path err rms {m['path_err_rms_mm']:5.1f} max {m['path_err_max_mm']:5.1f} mm "
+                          f"peak {m['fn_peak']:5.2f} N")
+    d = save("guide", runs)
+
+    def sel(surf, w, meth, key):
+        return [r[key] for r in runs if r["surface"] == surf and r["wander"] == w and r["method"] == meth]
+
+    fig, ax = plt.subplots(1, 2, figsize=(11, 3.6), sharey=True)
+    for i, surf in enumerate(surfs):
+        for j, meth in enumerate(meths):
+            mu = [np.mean(sel(surf, w, meth, "path_err_rms_mm")) for w in wanders]
+            sd = [np.std(sel(surf, w, meth, "path_err_rms_mm")) for w in wanders]
+            ax[i].errorbar(np.array(wanders) + 0.03 * (2 * j - 1), mu, yerr=sd, marker="os"[j], capsize=3,
+                           label=meth)
+        ax[i].axhline(1e3 * Config().task.path_tol, color="C3", ls=":", lw=0.8, label="path tolerance")
+        ax[i].set_xlabel("sideways stick drift [x tangential speed]")
+        ax[i].set_title(surf)
+    ax[0].set_ylabel("RMS path error in contact [mm]")
+    ax[0].legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(os.path.join(d, "guide.png"), dpi=130)
+    plt.close(fig)
+
+    fig, ax = plt.subplots(1, 2, figsize=(11, 4.2))
+    for i, surf in enumerate(surfs):
+        S = _surface(surf)
+        a, b = (S.e1, S.e2)
+        P = S.path
+        ax[i].plot(P @ a * 100, P @ b * 100, "k", lw=2.5, alpha=0.25, label="path")
+        for meth in meths:
+            rows = traces[(surf, meth)]
+            T = np.array([[r["tip_x"], r["tip_y"], r["tip_z"]] for r in rows if r["contact_true"]])
+            if len(T):
+                ax[i].plot(T @ a * 100, T @ b * 100, lw=0.9, label=meth)
+        ax[i].set_aspect("equal")
+        ax[i].set_xlabel("stick axis 1 [cm]")
+        ax[i].set_ylabel("stick axis 2 [cm]")
+        ax[i].set_title(f"{surf}, drift 2.0, seed 0 (probe centre in contact)")
+    ax[0].legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(os.path.join(d, "guide_paths.png"), dpi=130)
+    plt.close(fig)
+
+    rows = []
+    for surf in surfs:
+        for w in wanders:
+            for meth in meths:
+                ok = sel(surf, w, meth, "success")
+                rows.append([surf, w, meth, f"{np.mean(sel(surf, w, meth, 'path_err_rms_mm')):.1f}",
+                             f"{np.mean(sel(surf, w, meth, 'path_err_max_mm')):.1f}",
+                             f"{np.max(sel(surf, w, meth, 'fn_peak')):.1f}",
+                             f"{np.mean(sel(surf, w, meth, 'time_s')):.1f}", f"{sum(ok)}/{len(ok)}"])
+    note("Path guidance (shared control): X vs Xguide, operator with sideways drift (3 seeds)",
+         md_table(["surface", "drift", "method", "path err RMS [mm]", "path err max [mm]", "peak [N]",
+                   "time [s]", "pass"], rows))
+
+
+def _surface(name):
+    """The surface as built in the scene (its height depends on the table model)."""
+    from .sim.scene import Scene
+    cfg = Config()
+    cfg.sim.surface = name
+    sc = Scene(cfg, gui=False)
+    S = sc.surf
+    sc.close()
+    return S
+
+
 STUDIES = {"surfaces": study_surfaces, "gains": study_gains, "press": study_press, "estimate": study_estimate,
-           "curved": study_curved}
+           "curved": study_curved, "guide": study_guide}
 
 
 def main():

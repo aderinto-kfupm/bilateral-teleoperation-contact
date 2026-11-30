@@ -3,6 +3,8 @@
 The scripted operator does what a careless human might: lowers the probe until it touches, then presses
 R2 to a fixed travel (push) and slides along +x with hand tremor, ignoring the cues.
 The reactive one does the same but eases off R2 as the haptic cue grows, after a reaction delay.
+With wander > 0 the stick also drifts sideways (a slowly varying aiming error, as in our human dome trials),
+which the pursuit only partly corrects: the case the guidance fixture (method Xguide) is for.
 """
 import numpy as np
 
@@ -12,7 +14,8 @@ from .base import Device, OperatorInput
 class Scripted(Device):
     name = "scripted"
 
-    def __init__(self, cfg, push=1.0, reactive=False, seed=0, v_t=0.03, v_app=0.03, press_s=0.3, lookahead=0.015):
+    def __init__(self, cfg, push=1.0, reactive=False, seed=0, v_t=0.03, v_app=0.03, press_s=0.3, lookahead=0.015,
+                 wander=0.0, wander_tau=1.0):
         self.cfg, self.push, self.reactive = cfg, push, reactive
         self.name = "reactive" if reactive else "scripted"
         self.rng = np.random.default_rng(seed)
@@ -22,6 +25,8 @@ class Scripted(Device):
         self.r2 = 0.0
         self.phase = "approach"
         self.obs, self.S = None, None
+        self.wander, self.w_a = wander, cfg.sim.dt / wander_tau   # sideways drift [fraction of v_t], OU time const
+        self.w = 0.0
 
     def bind(self, surface):
         """Give the operator the surface it sees: the path to follow and the stick axes."""
@@ -51,6 +56,10 @@ class Scripted(Device):
         nd = np.linalg.norm(d)
         v = d / nd * self.v_t if nd > 1e-6 else np.zeros(3)
         v *= 1 + self.rng.normal(0, 0.13)          # hand tremor on the speed (~4 mm/s at 30 mm/s)
+        if self.wander > 0 and nd > 1e-6:
+            # Ornstein-Uhlenbeck sideways drift, stationary std = wander * v_t
+            self.w += -self.w_a * self.w + np.sqrt(2 * self.w_a) * self.wander * self.rng.normal()
+            v += self.w * self.v_t * np.cross(n, d / nd)
         return OperatorInput(vx=float(v @ S.e1), vy=float(v @ S.e2), push=self.r2,
                              end=S.s_path[k] >= S.length - 0.002)
 
