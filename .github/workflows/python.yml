@@ -10,4 +10,15 @@ jobs:
           python-version: "3.11"
       - run: pip install -e "src/python[dev]"
       - run: ruff check src/python tests
-      - run: pytest
+      - run: pytest tests
+
+  bteleop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -e "bteleop[dev]"
+      - run: ruff check bteleop
+      - run: pytest bteleop/tests -q

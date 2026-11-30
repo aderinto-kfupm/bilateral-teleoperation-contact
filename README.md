@@ -128,6 +128,28 @@ Pilot (task is neither trivial nor impossible): the baseline passes only if the 
 Based on Pagliara *et al.*, "Safe haptic teleoperations of admittance controlled robots with virtualization
 of the force feedback," IEEE CASE 2024, doi:[10.1109/CASE59546.2024.10711457](https://doi.org/10.1109/CASE59546.2024.10711457).
 
+## v2: `bteleop` (Phase 4+5 code)
+
+A clean re-implementation after the instructor's Phase 3 feedback lives in [`bteleop/`](bteleop/) (own README,
+install and tests). Main changes from the Phase 3 code in `src/python/teleop/`:
+
+* **Force from joint torques** (generalized-momentum observer, as on a real Franka) instead of PyBullet's contact
+  force; RMS error 0.1-0.3 N, robust to +-10 % model mass error and to torque noise.
+* **PS5 DualSense over HID** (`pydualsense`): R2 travel = push depth, **R2 adaptive-trigger resistance** and rumble
+  render the feedback force; close-up camera window (side / front / top / behind).
+* **Five surfaces**: plate, slope, cylinder, dome (circular path), wall (writing "ACG" sideways, as in the paper).
+* **Own DLS inverse kinematics** with SO(3) log-map orientation error and a null-space posture task (redundancy
+  resolution); per-surface rest pose.
+* **Simulation studies** (`python -m bteleop.studies all`): surfaces x methods, gains, R2 press speed, force-estimate
+  robustness, curved surfaces. Figures and tables: [`bteleop/docs/studies/`](bteleop/docs/studies/).
+
+```bat
+cd bteleop
+pip install -e .
+python -m pytest -q
+python -m bteleop.run --scenario C --surface wall --operator dualsense --gui --participant P01
+```
+
 ## Layout
 
 | Path | Purpose |
