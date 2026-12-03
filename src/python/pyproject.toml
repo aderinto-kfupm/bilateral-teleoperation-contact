@@ -18,4 +18,4 @@ packages = ["teleop"]
 line-length = 100
 
 [tool.ruff.lint]
-ignore = ["C408"]  # dict(key=...) is the readable form for the many log/metric records
+select = ["E9", "F", "I"]   # real errors + import order; the compact one-line style is intentional
