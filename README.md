@@ -137,7 +137,8 @@ install and tests). Main changes from the Phase 3 code in `src/python/teleop/`:
   force; RMS error 0.1-0.3 N, robust to +-10 % model mass error and to torque noise.
 * **PS5 DualSense over HID** (`pydualsense`): R2 travel = push depth, **R2 adaptive-trigger resistance** and rumble
   render the feedback force; close-up camera window (side / front / top / behind).
-* **Five surfaces**: plate, slope, cylinder, dome (circular path), wall (writing "ACG" sideways, as in the paper).
+* **Six surfaces**: plate, slope, cylinder, dome (circular path), S shape (convex crest + concave trough), wall
+  (writing "ACG" sideways, as in the paper).
 * **Own DLS inverse kinematics** with SO(3) log-map orientation error and a null-space posture task (redundancy
   resolution); per-surface rest pose.
 * **Simulation studies** (`python -m bteleop.studies all`): surfaces x methods, gains, R2 press speed, force-estimate

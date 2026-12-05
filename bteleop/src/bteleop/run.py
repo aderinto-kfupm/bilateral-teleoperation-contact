@@ -5,7 +5,7 @@
   python -m bteleop.run --scenario all --surface dome --operator scripted          # every method, headless
 
 Methods: baseline, A, B, C (paper), X, Xfixed, Xoracle (extension); groups: paper, extension, all.
-Surfaces: plate, slope, cylinder, dome, wall.
+Surfaces: plate, slope, cylinder, dome, sshape, wall.
 Each run writes results/<participant or stamp>/<surface>_<method>_<n>.csv and .png, plus summary.csv.
 """
 import argparse

@@ -65,6 +65,9 @@ class Scene:
     def _build_surface(self):
         s, c = self.cfg.sim, dict(physicsClientId=self.cid)
         self.surface = self.surf.build(c)
+        self.virtual = bool(getattr(self.surf, "virtual_contact", False))
+        self._f_virtual = np.zeros(3)
+        self.d_virtual = 2 * np.sqrt(s.surface_stiffness / 2 * s.probe_mass)  # as Bullet's contact damping
         p.changeDynamics(self.surface, -1, lateralFriction=s.friction, contactStiffness=s.surface_stiffness,
                          contactDamping=2 * np.sqrt(s.surface_stiffness * 0.05), **c)
 
@@ -108,6 +111,8 @@ class Scene:
 
     def true_contact_force(self):
         """Ground truth: force the probe exerts on the surface [N] (PyBullet contact points)."""
+        if self.virtual:
+            return self._f_virtual.copy()
         f_on_probe = np.zeros(3)
         for c in p.getContactPoints(self.probe, self.surface, physicsClientId=self.cid):
             nB = np.array(c[7])                                      # surface -> probe
@@ -183,7 +188,27 @@ class Scene:
     def _hand_target(self, p_c):
         return (np.asarray(p_c) - self.hand_R @ np.array([0, 0, self.cfg.sim.tool_offset])).tolist()
 
+    def _virtual_contact(self):
+        """Analytic contact for surfaces without a reliable Bullet collision shape (sshape): the environment
+        model of the paper, a spring K_e along the exact normal with a little damping, plus Coulomb friction
+        (regularised below 1 mm/s), applied to the probe as an external force for the next physics step."""
+        s, c = self.cfg.sim, dict(physicsClientId=self.cid)
+        pos = np.array(p.getBasePositionAndOrientation(self.probe, **c)[0])
+        vel = np.array(p.getBaseVelocity(self.probe, **c)[0])
+        cp, n = self.surf.closest(pos)
+        depth = s.probe_radius - float(n @ (pos - cp))
+        f = np.zeros(3)
+        if depth > 0:
+            Ke = s.surface_stiffness / 2                                   # two springs in series, as for Bullet
+            fn = max(0.0, Ke * depth - self.d_virtual * float(n @ vel))
+            vt = vel - (n @ vel) * n
+            f = fn * n - s.friction * fn * vt / max(np.linalg.norm(vt), 1e-3)
+            p.applyExternalForce(self.probe, -1, f.tolist(), (pos - s.probe_radius * n).tolist(), p.WORLD_FRAME, **c)
+        self._f_virtual = -f                                               # force on the surface
+
     def step(self):
+        if self.virtual:
+            self._virtual_contact()
         p.stepSimulation(physicsClientId=self.cid)
 
     def close(self):

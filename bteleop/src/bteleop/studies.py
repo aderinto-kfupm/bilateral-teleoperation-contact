@@ -33,6 +33,7 @@ from .sim.surfaces import SURFACES  # noqa: E402
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "results", "studies"))
 SURF = list(SURFACES)
 F_TH, F_FAIL = 10.0, 20.0
+CURVED = ("cylinder", "dome", "sshape")
 
 
 def trial(method="C", surface="plate", reactive=False, push=1.0, press_s=0.3, force="estimated", ctrl=None,
@@ -285,14 +286,14 @@ def study_estimate():
 
 def study_curved():
     runs, traces = [], {}
-    for surf in ("cylinder", "dome"):
+    for surf in CURVED:
         for meth in ("C", "X", "Xfixed", "Xoracle"):
             m, rows = trial(meth, surf, keep_rows=True)
             runs.append(m)
             traces[(surf, meth)] = rows
     d = save("curved", runs)
-    fig, ax = plt.subplots(1, 2, figsize=(11, 3.8), sharey=True)
-    for i, surf in enumerate(("cylinder", "dome")):
+    fig, ax = plt.subplots(1, len(CURVED), figsize=(5.2 * len(CURVED), 3.8), sharey=True)
+    for i, surf in enumerate(CURVED):
         for meth in ("C", "X", "Xfixed", "Xoracle"):
             rows = traces[(surf, meth)]
             ax[i].plot([r["progress"] * 100 for r in rows], [r["fn_true"] for r in rows], lw=1, label=meth)

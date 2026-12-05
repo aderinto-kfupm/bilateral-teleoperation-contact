@@ -9,7 +9,7 @@ Authors: Sharfiden Hassen Yusuf, Mohamed Mohamedahmed, Alagie Madi Ceesay, Abdur
 ## What it does
 
 A human slides a probe along a path on a surface and must keep **contact** while the true normal force stays
-**below 20 N**. Five surfaces (`--surface`):
+**below 20 N**. Six surfaces (`--surface`):
 
 | Surface | Shape | Path | Probe |
 |---|---|---|---|
@@ -17,6 +17,7 @@ A human slides a probe along a path on a surface and must keep **contact** while
 | slope | flat, tilted 20 deg | 20 cm straight line | perpendicular to the board |
 | cylinder | convex, radius 30 cm | 20 cm over the crown | points down |
 | dome | spherical cap, radius 20 cm | circle of radius 6 cm (36 cm), the normal turns all the way round | points down |
+| sshape | S-shaped profile: convex crest then concave trough (amplitude 2 cm, wavelength 20 cm), normal tilts +-32 deg; analytic contact (see below) | 21 cm straight line over the S | points down |
 | wall | vertical board facing the robot | the letters **ACG**, written sideways as on a blackboard (82 cm) | 60 deg down into the board (chalk-like) |
 
 ```
@@ -198,6 +199,11 @@ from our run are committed in [`docs/studies/`](docs/studies/) ([summary](docs/s
 
 ### Design notes and deviations from the paper
 
+* **Analytic contact on the S surface:** Bullet's sphere-on-triangle-mesh contact chatters by about +-2 N even
+  on a flat mesh, and tiled boxes catch at their seams, so the S surface is visual only and the scene applies
+  the paper's environment model to the probe each step: `f = (K_e depth - d n.v) n - mu f_n v_t/|v_t|`,
+  K_e = 5000 N/m along the exact normal (the same values as the Bullet contacts of the other surfaces).
+
 * **Rest estimate for saturation (Eq. 11):** the paper uses the last commanded position. Our joint servo lags the
   command by about 1 mm during fast motion, which settled the force at 12.7 N instead of 10 N; we use the measured
   probe position (forward kinematics) plus `f_n/Ke`. The steady force is then 9.8 N.
@@ -220,7 +226,7 @@ from our run are committed in [`docs/studies/`](docs/studies/) ([summary](docs/s
 | 2 | PyBullet scene (plate, cylinder) and joint-torque force observer | done |
 | 3 | Controller: Eqs. (3), (5)-(7), (10)-(12), (16), normal estimation, force tracking | done; unit tests |
 | 4 | Trials: 8 scenarios; scripted / reactive / keyboard / DualSense operators; reset; logs; dashboards | done |
-| 5 | Surfaces (slope, dome, wall letters) and simulation studies: gains, press speed, estimate robustness, curved, path guidance | done |
+| 5 | Surfaces (slope, dome, S shape, wall letters) and simulation studies: gains, press speed, estimate robustness, curved, path guidance | done |
 | 6 | User trials with the team (DualSense), Phase 4+5 report and slides | next |
 
 ## Layout
@@ -230,7 +236,7 @@ src/bteleop/config.py                      all parameters, with equation numbers
 src/bteleop/devices/dualsense.py           DualSense in/out (pydualsense)
 src/bteleop/devices/operators.py           scripted, reactive and keyboard operators
 src/bteleop/sim/scene.py                   PyBullet Franka, probe, DLS IK with null-space posture, ground truth
-src/bteleop/sim/surfaces.py                plate, slope, cylinder, dome, wall (ACG letters): geometry and paths
+src/bteleop/sim/surfaces.py                plate, slope, cylinder, dome, sshape, wall (ACG letters): geometry and paths
 src/bteleop/estimation/force_observer.py   momentum observer: motor torques -> f_e
 src/bteleop/control/controller.py          control law
 src/bteleop/experiment/                    scenarios, trial loop, metrics, plots

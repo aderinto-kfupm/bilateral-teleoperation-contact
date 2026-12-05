@@ -8,6 +8,7 @@
 | slope | 109.4 x | 25.2 x | 25.2 x | 12.3 | 8.9 | 8.8 | 8.8 | 8.9 |
 | cylinder | 171.2 x | 50.5 x | 50.5 x | 35.0 x | 9.1 | 9.1 | 8.7 | 9.1 |
 | dome | 130.4 x | 31.0 x | 31.0 x | 14.0 | 8.8 | 8.8 | 8.9 | 8.7 |
+| sshape | 202.3 x | 68.3 x | 68.3 x | 50.2 x | 10.4 | 12.8 | 10.2 | 10.4 |
 | wall | 109.2 x | 25.3 x | 25.3 x | 12.3 | 9.0 | 8.8 | 8.8 | 9.0 |
 
 ## Surfaces x methods, reactive operator: peak true normal force [N] (x = fail)
@@ -18,6 +19,7 @@
 | slope | 109.4 x | 13.7 | 14.9 | 12.2 | 8.9 | 8.8 | 8.8 | 8.9 |
 | cylinder | 171.2 x | 27.1 x | 27.1 x | 27.1 x | 9.1 | 9.1 | 8.7 | 9.1 |
 | dome | 130.4 x | 14.4 | 15.7 | 12.8 | 8.8 | 8.8 | 8.9 | 8.7 |
+| sshape | 202.3 x | 41.0 x | 41.0 x | 41.0 x | 10.4 | 12.8 | 10.2 | 10.4 |
 | wall | 109.2 x | 13.8 | 14.9 | 12.2 | 9.0 | 8.8 | 8.8 | 9.0 |
 
 ## Gain study (plate, scripted operator, R2 fully pressed = 20 mm)
@@ -164,14 +166,18 @@ Theory for A: f = K_eq x depth, K_eq = K_P K_e/(K_P + K_e), K_e = 5000 N/m.
 
 | surface | method | peak [N] | mean [N] | RMS err to 5 N | normal err [deg] | path err [mm] | result |
 |---|---|---|---|---|---|---|---|
-| cylinder | C | 35.056 | 26.24 | 22.522 | 11.507 | 2.361 | fail |
-| cylinder | X | 9.109 | 4.929 | 0.597 | 1.909 | 1.963 | pass |
-| cylinder | Xfixed | 9.102 | 5.434 | 1.928 | 11.039 | 2.025 | pass |
-| cylinder | Xoracle | 8.74 | 4.963 | 0.326 | 0.0 | 0.295 | pass |
+| cylinder | C | 35.049 | 26.231 | 22.514 | 11.506 | 2.359 | fail |
+| cylinder | X | 9.108 | 4.929 | 0.597 | 1.91 | 1.963 | pass |
+| cylinder | Xfixed | 9.099 | 5.433 | 1.928 | 11.039 | 2.024 | pass |
+| cylinder | Xoracle | 8.742 | 4.963 | 0.326 | 0.0 | 0.295 | pass |
 | dome | C | 13.999 | 13.814 | 8.841 | 16.68 | 1.917 | pass |
 | dome | X | 8.833 | 4.701 | 0.431 | 2.059 | 1.887 | pass |
 | dome | Xfixed | 8.833 | 5.307 | 0.472 | 16.512 | 1.911 | pass |
 | dome | Xoracle | 8.872 | 4.933 | 0.261 | 0.0 | 1.222 | pass |
+| sshape | C | 50.215 | 23.7 | 23.608 | 26.404 | 5.432 | fail |
+| sshape | X | 10.423 | 5.124 | 0.939 | 3.354 | 3.875 | pass |
+| sshape | Xfixed | 12.79 | 6.547 | 4.436 | 23.425 | 4.525 | pass |
+| sshape | Xoracle | 10.177 | 5.021 | 0.75 | 0.0 | 0.081 | pass |
 
 ## Path guidance (shared control): X vs Xguide, operator with sideways drift (3 seeds)
 
