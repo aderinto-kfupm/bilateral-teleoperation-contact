@@ -5,7 +5,8 @@ Each surface gives:
   closest(p)          closest surface point to p and the outward unit normal there (ground truth)
   signed_dist(p)      distance of p from the surface along the normal (>0 outside)
   n0                  nominal normal: the "fixed" normal of the controller and the tool direction (-n0)
-  e1, e2              world directions of the left stick (right, up) as the operator sees the surface
+  e1, e2              scene axes (right, up) the close-up cameras and plots are built on
+  s1, s2, stick_frame the left stick's axes, aligned with the main camera: stick right = screen right, up = away/up on screen
   path                (N, 3) points on the surface, the line to follow (dense, ~1 mm apart)
   overview            main-camera (distance, yaw, pitch, target)
 
@@ -28,12 +29,53 @@ def _densify(pts, step=0.001):
     return np.array(out)
 
 
+def camera_axes(yaw_deg, pitch_deg):
+    """(right, up, forward) of PyBullet's debug camera in world coordinates, from its yaw and pitch [deg]."""
+    y, q = np.radians(yaw_deg), np.radians(pitch_deg)
+    fh = np.array([-np.sin(y), np.cos(y), 0.0])                  # horizontal viewing direction
+    right = np.array([np.cos(y), np.sin(y), 0.0])
+    forward = np.array([np.cos(q) * fh[0], np.cos(q) * fh[1], np.sin(q)])
+    up = np.array([-np.sin(q) * fh[0], -np.sin(q) * fh[1], np.cos(q)])
+    return right, up, forward
+
+
+def screen_axes(n0, right, up, forward):
+    """The left stick's axes in world coordinates, aligned with what the operator SEES: stick right = screen right, stick up =
+    up on the screen (so away from the viewer on a horizontal surface, up on a vertical one). Both lie in the tangent plane of
+    the surface (normal n0) and are orthonormal, so s1 * vx + s2 * vy is a velocity along the surface."""
+    n0 = np.asarray(n0, float)
+
+    def proj(v, *against):
+        v = np.asarray(v, float)
+        v = v - (v @ n0) * n0
+        for a in against:
+            v = v - (v @ a) * a
+        return v
+    s1 = proj(right)
+    if np.linalg.norm(s1) < 0.2:                                 # the plane is seen edge-on from the side
+        s1 = proj(forward)
+    s1 /= np.linalg.norm(s1)
+    s2 = proj(up, s1)
+    if np.linalg.norm(s2) < 0.2:                                 # the plane is seen edge-on from above: use the viewing direction
+        s2 = proj(forward, s1)
+    if np.linalg.norm(s2) < 1e-6:
+        s2 = np.cross(n0, s1)
+    return s1, s2 / np.linalg.norm(s2)
+
+
 class Surface:
     name = "surface"
     rgba = [0.85, 0.85, 0.9, 1]
 
     def __init__(self, table_z):
         self.table_z = table_z
+
+    def stick_frame(self, yaw_deg=None, pitch_deg=None):
+        """(s1, s2): the left stick's right and up directions for a main camera at this yaw and pitch (default: the surface's own
+        overview camera). e1/e2 remain the scene axes the close-up cameras and plots are built on."""
+        _, yaw, pitch, _ = self.overview
+        right, up, forward = camera_axes(yaw if yaw_deg is None else yaw_deg, pitch if pitch_deg is None else pitch_deg)
+        return screen_axes(self.n0, right, up, forward)
 
     # arc length along the path, for progress and coverage
     @property
@@ -48,6 +90,7 @@ class Surface:
         d = np.diff(self.path, axis=0)                            # forward difference (strokes may retrace)
         tang = np.vstack([d, d[-1:]])
         self.tangent = tang / np.linalg.norm(tang, axis=1, keepdims=True)
+        self.s1, self.s2 = self.stick_frame()
 
     def signed_dist(self, q):
         c, n = self.closest(q)
