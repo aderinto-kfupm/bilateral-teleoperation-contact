@@ -147,6 +147,14 @@ produced in the device layer: the logged cue `a_vib` is still the amplitude map,
 and every condition with a cue uses the same map. Use the same setting for every participant of a study
 (`--vib-pattern` is also accepted by the `user-studies/` scripts and recorded in `session.json`).
 
+### Testing with a generic gamepad (`--operator gamepad`)
+
+Without a DualSense, an Xbox-style pad (an 8BitDo in X-input mode, ...) works on Windows through the XInput DLL, nothing to
+install: `python -m bteleop.run --scenario C --operator gamepad --gui`. Same mapping (left stick, right stick vertical,
+**RT** = push depth); **Start** = reset, **B** = end, **Y** = camera view; the rumble follows the cue exactly as on the
+DualSense (`--vib-pattern` works too). There is **no trigger resistance**, so participants would feel less than the design
+intends: use it to test the software, not to collect study data. Check the pad with `python tools\check_gamepad.py`.
+
 ### The task
 
 The probe starts 30 mm above the yellow line. Lower it with the right stick until it touches, press R2 to keep

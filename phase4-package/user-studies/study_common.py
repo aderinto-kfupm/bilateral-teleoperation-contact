@@ -45,14 +45,28 @@ except ImportError as e:                                              # pragma: 
     raise SystemExit(f"[study] {e}. Activate the environment that has pybullet, numpy and matplotlib "
                      "(see src/bteleop/README.md, 'Install').") from e
 
-RESULTS = HERE / "results"
+RESULTS = HERE / "results"                                            # the real data: DualSense sessions only
+RESULTS_TEST = HERE / "results_test"                                  # any other controller: testing, never analysed
 UI_TAG = "@@UI "                                                      # prefix of the lines study_ui.py understands
 
-CONTROLS = """Left stick   : slide the probe along the surface
+CONTROLS = {
+    "dualsense": """Left stick   : slide the probe along the surface
 Right stick  : lower / raise the probe (use it to approach the surface)
 R2 trigger   : press INTO the surface (the further you pull, the harder you push)
 Triangle     : change the close-up camera view
-Options      : start the trial again          Circle : finish the trial"""
+Options      : start the trial again          Circle : finish the trial""",
+    "gamepad": """Left stick   : slide the probe along the surface
+Right stick  : lower / raise the probe (use it to approach the surface)
+RT trigger   : press INTO the surface (the further you pull, the harder you push)
+Y            : change the close-up camera view
+Start        : start the trial again          B : finish the trial""",
+    "keyboard": """Arrow keys   : slide the probe along the surface
+Page Down/Up : lower / raise the probe (use it to approach the surface)
+S / W        : press INTO the surface more / less (10 % per press)
+V            : change the close-up camera view
+R            : start the trial again          Q : finish the trial""",
+}
+END_RESET = {"dualsense": ("Circle", "Options"), "gamepad": ("B", "Start"), "keyboard": ("Q", "R")}   # button names in hints
 
 # 1-7 ratings after every condition. (key, text, only asked when the condition renders haptic cues)
 ITEMS = [
@@ -225,6 +239,10 @@ def make_device(args, cfg, seed):
         from bteleop.devices.dualsense import DualSense
         cfg.haptic.vib_pattern = args.vib_pattern
         return DualSense(cfg.haptic, haptics_on=True)
+    if args.operator == "gamepad":
+        from bteleop.devices.gamepad import Gamepad
+        cfg.haptic.vib_pattern = args.vib_pattern
+        return Gamepad(cfg.haptic, haptics_on=True)
     if args.operator == "keyboard":
         from bteleop.devices.operators import Keyboard
         return Keyboard(cfg)
@@ -309,7 +327,8 @@ def questionnaire(study, args, outdir, name, block, io):
 def run_study(study):
     ap = argparse.ArgumentParser(description=f"{study.title}\n\n{__doc__}", formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--participant", required=True, help="e.g. P01 (the number sets the condition order)")
-    ap.add_argument("--operator", default="dualsense", choices=["dualsense", "keyboard", "scripted"])
+    ap.add_argument("--operator", default="dualsense", choices=["dualsense", "gamepad", "keyboard", "scripted"],
+                    help="gamepad = generic Xbox-style/8BitDo pad (rumble, no trigger resistance): testing only")
     ap.add_argument("--trials", type=int, default=2, help="scored trials per condition (default 2)")
     ap.add_argument("--no-practice", action="store_true", help="skip the practice trial before each condition")
     ap.add_argument("--vib-pattern", action="store_true",
@@ -320,15 +339,18 @@ def run_study(study):
                     help="no person, no window: scripted operator and random questionnaire answers (tests the flow)")
     ap.add_argument("--headless", action="store_true", help="no PyBullet window (only useful with --operator scripted)")
     ap.add_argument("--ui", action="store_true", help="ask every question on screen through study_ui.py (set by the launcher)")
-    ap.add_argument("--out", default=str(RESULTS), help="results root (default user-studies/results)")
+    ap.add_argument("--out", default=None, help="results root (default: user-studies/results for the DualSense, "
+                    "user-studies/results_test for any other controller)")
     args = ap.parse_args()
     if args.dry_run:
         args.operator, args.headless = "scripted", True
     io = (AutoIO(random.Random(participant_index(args.participant))) if args.dry_run
           else JsonIO() if args.ui else ConsoleIO())
 
-    outdir = Path(args.out) / args.participant / study.key
-    outdir.mkdir(parents=True, exist_ok=True)
+    root = Path(args.out) if args.out else (RESULTS if args.operator == "dualsense" else RESULTS_TEST)
+    if root == RESULTS_TEST:
+        print(f"[study] controller '{args.operator}' is for testing: saved under results_test/, not results/")
+    outdir = root / args.participant / study.key
     order = condition_order(study.conditions, participant_index(args.participant))
     done = set()
     if (outdir / "questionnaire.csv").exists():
@@ -340,6 +362,7 @@ def run_study(study):
     if done:
         print(f"already finished in an earlier session: {sorted(done)} (skipped)")
     device = None if args.operator == "scripted" else make_device(args, Config(), 0)   # fail early if the pad is missing
+    outdir.mkdir(parents=True, exist_ok=True)                                           # ... and leave no empty folder then
     try:
         background(outdir.parent, io)
         (outdir / "session.json").write_text(json.dumps(dict(
@@ -349,7 +372,9 @@ def run_study(study):
             started=time.strftime("%Y-%m-%d %H:%M:%S"), tests=study.tests,
             methods={n: DESCRIPTION[n] for n in order}), indent=1))
 
-        io.info(study.title, f"{study.story}\n\nYOUR TASK: {study.task}", button="Ready", mono="CONTROLS\n" + CONTROLS)
+        controls = CONTROLS.get(args.operator, CONTROLS["dualsense"])
+        end, reset = END_RESET.get(args.operator, END_RESET["dualsense"])
+        io.info(study.title, f"{study.story}\n\nYOUR TASK: {study.task}", button="Ready", mono="CONTROLS\n" + controls)
         for b, name in enumerate(order, 1):
             if name in done:
                 continue
@@ -357,13 +382,12 @@ def run_study(study):
             if not args.no_practice:
                 io.info(f"{head}: practice", "Take your time and try the surface. This trial is not scored.",
                         button="Start practice trial")
-                io.status(f"{head}, practice trial in progress. Circle on the pad ends the trial, Options restarts it.")
+                io.status(f"{head}, practice trial in progress. {end} ends the trial, {reset} restarts it.")
                 run_one(study, args, outdir, device, name, b, "practice", True, seed=100 * b)
             for t in range(1, args.trials + 1):
                 io.info(f"{head}: trial {t} of {args.trials}", "Follow the yellow line to its end, in contact, "
                         "without pressing hard.", button="Start trial")
-                io.status(f"{head}, trial {t} of {args.trials} in progress. Circle on the pad ends the trial, "
-                          "Options restarts it.")
+                io.status(f"{head}, trial {t} of {args.trials} in progress. {end} ends the trial, {reset} restarts it.")
                 run_one(study, args, outdir, device, name, b, f"t{t}", False, seed=100 * b + t)
             io.status(f"{head}: questionnaire")
             questionnaire(study, args, outdir, name, b, io)

@@ -28,6 +28,10 @@ close-up window open as usual. Data are written exactly as with the terminal scr
   window) to end a trial early. *Stop session* stops at the next prompt; during a trial it asks first, then stops at once and
   switches the pad's rumble and trigger off.
 - If a session stops, start the same participant again: conditions already rated are skipped.
+- **Testing without a DualSense:** choose *Gamepad test* to use an Xbox-style pad (an 8BitDo in X-input mode, ...) through
+  Windows' XInput, nothing to install. Same sticks and RT trigger, Start = restart, B = finish, Y = camera view; the rumble follows
+  the cue, but there is **no trigger resistance**. Such sessions (and keyboard ones) are saved in `results_test/`, never in
+  `results/`, so they cannot reach the analysis. The live studies use the DualSense.
 - Needs pybullet, numpy, matplotlib, pydualsense and opencv-python. The `.bat` looks for the `bteleop` conda environment; set
   `BTELEOP_PY=C:\path\to\python.exe` to use another Python.
 - `python study_ui.py --selftest` (or `launch_studies.bat --selftest`) checks the launcher end to end with a scripted operator in
@@ -59,7 +63,7 @@ python study1_panel_inspection.py --participant P01
   with `python ..\src\bteleop\tools\test_dualsense.py --step 5`, and use the same setting for every participant of a study (it is
   recorded in `session.json`).
 - Options on the pad restarts a trial, Circle ends it. `--trials N` changes the number of scored trials, `--no-practice`
-  skips the practice trial, `--operator keyboard` runs without a pad.
+  skips the practice trial, `--operator gamepad` or `keyboard` runs without a DualSense (saved in `results_test/`).
 - If a session stops, run the same command again: conditions that already have a questionnaire row are skipped.
 - Consent: the script asks whether the participant read the information sheet and agreed. Prepare that sheet yourself
   (purpose, 30-45 min, voluntary, can stop any time, data stored under an ID only).

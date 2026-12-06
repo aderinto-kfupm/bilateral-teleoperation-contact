@@ -71,6 +71,7 @@ def open_path(path):
 class App:
     def __init__(self, root, results_root, selftest=False, shots=None):
         self.root, self.results = root, Path(results_root)
+        self.results_test = self.results if selftest else HERE / "results_test"   # non-DualSense sessions: testing only
         self.selftest, self.shots = selftest, shots
         self.studies, self.err = load_studies()
         self.env = env_status()
@@ -149,8 +150,13 @@ class App:
         label("Controller", row)
         opf = tk.Frame(f, bg=BG)
         opf.grid(row=row, column=1, sticky="w", pady=(8, 2))
-        for text, val in (("PS5 DualSense", "dualsense"), ("Keyboard (no pad)", "keyboard")):
+        for text, val in (("PS5 DualSense", "dualsense"), ("Gamepad test (8BitDo / Xbox)", "gamepad"), ("Keyboard", "keyboard")):
             tk.Radiobutton(opf, text=text, variable=self.op_var, value=val, bg=BG, font=FONT, activebackground=BG).pack(side="left", padx=(0, 14))
+        self.op_var.trace_add("write", self.refresh)
+        row += 1
+        self.mode_var = tk.StringVar()
+        tk.Label(f, textvariable=self.mode_var, bg=BG, fg=AMBER, font=("Segoe UI", 10, "bold"), wraplength=640, justify="left").grid(
+            row=row, column=1, columnspan=2, sticky="w")
         row += 1
         label("Options", row)
         of = tk.Frame(f, bg=BG)
@@ -172,7 +178,7 @@ class App:
         row += 1
         bf2 = tk.Frame(f, bg=BG)
         bf2.grid(row=row, column=0, columnspan=3, sticky="w", pady=4)
-        self.button(bf2, "Open results folder", lambda: open_path(self.results)).pack(side="left", padx=(0, 10))
+        self.button(bf2, "Open results folder", lambda: open_path(self.root_for())).pack(side="left", padx=(0, 10))
         self.button(bf2, "Analyze results", self.analyze).pack(side="left", padx=4)
         row += 1
         self.env_label = tk.Label(f, bg=BG, font=("Segoe UI", 10), anchor="w", justify="left", wraplength=700)
@@ -190,7 +196,7 @@ class App:
         if self.err:
             text += f"\nCannot load the studies: {self.err}"
         elif "pydualsense" in miss:
-            text += "\nWithout pydualsense only the keyboard works."
+            text += "\nWithout pydualsense only the gamepad test and the keyboard work."
         elif "cv2" in miss:
             text += "\nWithout opencv-python the close-up view appears in PyBullet's own pane."
         self.env_label.configure(text=text, fg=GREEN if ok and not self.err else RED)
@@ -203,8 +209,9 @@ class App:
 
     def study_ids(self, key):
         ids = []
-        if self.results.exists():
-            for d in self.results.iterdir():
+        root = self.root_for()
+        if root.exists():
+            for d in root.iterdir():
                 m = re.fullmatch(r"P(\d+)", d.name)
                 if m and (d / key).exists():
                     ids.append((int(m.group(1)), d.name))
@@ -216,10 +223,18 @@ class App:
             ids = self.study_ids(st.key)
             self.pid_var.set("P%02d" % ((ids[-1][0] if ids else 0) + 1))
 
+    def root_for(self, operator=None):
+        """Real data (results/) only for the DualSense; any other controller goes to results_test/."""
+        return self.results if (operator or self.op_var.get()) == "dualsense" else self.results_test
+
     def refresh(self, *_):
         _, st = self.study()
         if not st:
             return
+        op = self.op_var.get()
+        self.mode_var.set("" if op == "dualsense" else
+                          "TEST MODE: " + ("no trigger resistance on this pad. " if op == "gamepad" else "no haptic cues. ") +
+                          "Saved in results_test/, never mixed with the real data. The live studies use the DualSense.")
         self.story_var.set(st.story)
         pid = self.pid_var.get().strip()
         done = ", ".join(n for _, n in self.study_ids(st.key)) or "none yet"
@@ -269,15 +284,16 @@ class App:
         if not st or not re.fullmatch(r"[A-Za-z0-9_-]+", pid):
             messagebox.showwarning("Participant ID", "Type a participant ID such as P01 (letters, digits, - and _ only).")
             return
-        sess = self.results / pid / st.key / "session.json"
+        root = self.root_for()
+        sess = root / pid / st.key / "session.json"
         if sess.exists() and "finished" in json.loads(sess.read_text()):
             if not messagebox.askyesno("Already finished", f"{pid} has already completed {st.title}.\nRun it again? Finished "
                                        "conditions are skipped, so nothing new is recorded unless you delete that folder."):
                 return
-        elif (self.results / pid / st.key / "questionnaire.csv").exists():
+        elif (root / pid / st.key / "questionnaire.csv").exists():
             messagebox.showinfo("Resuming", f"{pid} started this study earlier. The conditions already rated are skipped.")
         cmd = [sys.executable, "-u", str(HERE / f"{script}.py"), "--participant", pid, "--operator", self.op_var.get(),
-               "--trials", str(self.trials_var.get()), "--ui", "--out", str(self.results)]
+               "--trials", str(self.trials_var.get()), "--ui", "--out", str(root)]
         if not self.practice_var.get():
             cmd.append("--no-practice")
         if self.vib_var.get():
@@ -356,12 +372,16 @@ class App:
                                "to end the trial, then stop here.\n\nStop immediately? The trial in progress is lost."):
             self.stopping = True
             self.proc.terminate()
-            if self.operator == "dualsense":
+            if self.operator in ("dualsense", "gamepad"):
                 self.quiet_pad()
 
     def quiet_pad(self):
-        code = (f"import sys; sys.path.insert(0, r'{BTELEOP / 'src'}'); from bteleop.config import HapticConfig; "
-                "from bteleop.devices.dualsense import DualSense; DualSense(HapticConfig(), wait_s=3).close()")
+        """After a forced stop the pad may still be rumbling: switch its outputs off from a fresh process."""
+        head = f"import sys; sys.path.insert(0, r'{BTELEOP / 'src'}'); from bteleop.config import HapticConfig; "
+        if self.operator == "gamepad":
+            code = head + "from bteleop.devices.gamepad import XInput; xi = XInput(); [xi.rumble(i, 0, 0) for i in range(4)]"
+        else:
+            code = head + "from bteleop.devices.dualsense import DualSense; DualSense(HapticConfig(), wait_s=3).close()"
         threading.Thread(target=lambda: subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=20,
                                                        creationflags=NO_WINDOW), daemon=True).start()
 
@@ -379,7 +399,7 @@ class App:
             if self.mode == "test":
                 self.big("Test run finished", "The whole flow ran without errors. (See the log below.)", done=True)
             else:
-                self.big("Thank you!", f"The session is finished and saved in:\n{self.results}", done=True)
+                self.big("Thank you!", f"The session is finished and saved in:\n{self.root_for(self.operator)}", done=True)
         else:
             self.outcome = "error"
             self.toggle_log(True)
@@ -423,8 +443,8 @@ class App:
         if kind == "status":
             self.status_var.set(msg["text"])
             if "in progress" in msg["text"]:
-                self.big("Trial in progress", "Use the controller and the simulation window.\n\nCircle ends the trial, "
-                         "Options restarts it.")
+                hint = msg["text"].split("in progress.", 1)[-1].strip()      # e.g. "Circle ends the trial, Options restarts it."
+                self.big("Trial in progress", "Use the controller and the simulation window.\n\n" + hint)
                 self.root.iconify()
             return
         self.front()
@@ -550,10 +570,18 @@ class App:
             print("snapshot failed:", e)
 
     def check_pad(self):
-        tool = BTELEOP / "tools" / "test_dualsense.py"
+        op = self.op_var.get()
+        if op == "keyboard":
+            messagebox.showinfo("Pad check", "The keyboard needs no check. Click inside the PyBullet window before using it.")
+            return
+        tool = BTELEOP / "tools" / ("check_gamepad.py" if op == "gamepad" else "test_dualsense.py")
         subprocess.Popen([sys.executable, str(tool)], cwd=str(tool.parent), creationflags=NEW_CONSOLE)
-        messagebox.showinfo("Pad check", "A console window opened. Follow its prompts (move the sticks, pull R2; Circle skips a step). "
-                            "Step 5 plays the vibration pattern whatever the checkbox says.")
+        if op == "gamepad":
+            messagebox.showinfo("Pad check", "A console window opened. Follow its prompts (move the sticks, pull RT, press Start/B/Y; "
+                                "B skips a step). Step 3 plays the vibration pattern whatever the checkbox says.")
+        else:
+            messagebox.showinfo("Pad check", "A console window opened. Follow its prompts (move the sticks, pull R2; Circle skips a step). "
+                                "Step 5 plays the vibration pattern whatever the checkbox says.")
 
     def analyze(self):
         out = HERE / "analysis"
@@ -577,7 +605,7 @@ class App:
                     self.proc.terminate()
             else:
                 self.proc.terminate()
-                if self.operator == "dualsense":
+                if self.operator in ("dualsense", "gamepad"):
                     self.quiet_pad()
         self.root.destroy()
 

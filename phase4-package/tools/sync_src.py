@@ -3,7 +3,7 @@
     python tools/sync_src.py
 
 Copies bteleop/ (source, tests, tools, docs/studies, README, pyproject) to src/bteleop/, without caches or run outputs,
-and writes src/SNAPSHOT.md with the revision it was taken from. Only src/bteleop/ is ever deleted (and recreated).
+and writes src/SNAPSHOT.md with the revision it was taken from. Only files inside src/bteleop/ are changed or deleted.
 Run it, then `make assets` if the studies changed, and commit.
 """
 import shutil
@@ -20,10 +20,14 @@ def git(*args):
 
 
 def main():
-    assert DST.parent == ROOT / "src" and DST.name == "bteleop", DST       # the only directory this script deletes
-    if DST.exists():
-        shutil.rmtree(DST)
-    shutil.copytree(SRC, DST, ignore=IGNORE)
+    assert DST.parent == ROOT / "src" and DST.name == "bteleop", DST       # the only tree this script changes
+    # Copy in place and prune stale files: deleting whole folders fails on Windows when Explorer or another program has one open.
+    shutil.copytree(SRC, DST, ignore=IGNORE, dirs_exist_ok=True)
+    wanted = {p.relative_to(SRC) for p in SRC.rglob("*") if p.is_file()
+              and not any(part in ("__pycache__", ".pytest_cache", ".venv") or part.endswith(".egg-info") for part in p.parts)}
+    for p in list(DST.rglob("*")):
+        if p.is_file() and p.relative_to(DST) not in wanted:
+            p.unlink()
     for p in (DST / "results").glob("*"):                                    # keep the folder, drop run outputs
         if p.name != ".gitkeep":
             shutil.rmtree(p) if p.is_dir() else p.unlink()
