@@ -1,13 +1,15 @@
 """DualSense hardware check: inputs, rumble and R2 resistance. No simulation needed.
 
-    python tools/test_dualsense.py            # all four steps
-    python tools/test_dualsense.py --step 4   # only the virtual-spring step
+    python tools/test_dualsense.py            # all five steps
+    python tools/test_dualsense.py --step 5   # only the vibration-pattern step
 
 1. inputs   : move both sticks, press R2 and the buttons; values are printed (10 s)
 2. rumble   : low, medium, strong vibration (3 s)
 3. R2 force : press and hold R2; resistance steps 0 -> 25 -> 50 -> 75 -> 100 % (10 s)
 4. spring   : R2 resistance grows with how far you press it, the same idea as the
               simulation's feedback (the more you push, the stiffer it gets) (15 s)
+5. pattern  : the optional vibration pattern (--vib-pattern) while a fake feedback force ramps 0 -> 28 N in 14 s:
+              steady buzz below 10 N, pulses that speed up to 20 N, then both motors alternating (14 s)
 Press Circle at any time to skip to the next step.
 """
 import argparse
@@ -19,6 +21,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from bteleop.config import HapticConfig  # noqa: E402
 from bteleop.devices.dualsense import DualSense  # noqa: E402
+from bteleop.devices.vib_pattern import VibPattern  # noqa: E402
 
 
 def run(label, seconds, pad, body):
@@ -36,7 +39,7 @@ def run(label, seconds, pad, body):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--step", type=int, default=0, help="run only this step (1-4)")
+    ap.add_argument("--step", type=int, default=0, help="run only this step (1-5)")
     a = ap.parse_args()
     pad = DualSense(HapticConfig())
     last = [0.0]
@@ -69,16 +72,29 @@ def main():
             last[0] = t
             print(f"\r  R2 travel {100 * travel:5.1f} %  -> resistance {100 * travel:5.1f} %", end="")
 
+    def pattern(t):
+        f = 28.0 * t / 14.0                                    # fake feedback force [N]
+        if pad.pattern is None:
+            pad.pattern = VibPattern(pad.cfg)
+        pad._last_out = 0.0
+        pad.render(min(1.0, f / 20.0), min(1.0, f / 30.0))
+        if t - last[0] > 0.25:
+            last[0] = t
+            zone = "steady" if f < 10 else "pulses" if f < 20 else "WARNING (both motors)"
+            print(f"\r  fake force {f:5.1f} N  -> {zone:<24s}", end="")
+
     steps = [("1. inputs: move sticks, press R2 and buttons", 10, inputs),
              ("2. rumble: low -> medium -> strong", 3, rumble),
              ("3. R2 resistance steps: press and hold R2", 10, r2_steps),
-             ("4. virtual spring on R2: press slowly", 15, spring)]
+             ("4. virtual spring on R2: press slowly", 15, spring),
+             ("5. vibration pattern: steady -> pulses -> warning", 14, pattern)]
     try:
         for i, (label, sec, fn) in enumerate(steps, 1):
             if a.step in (0, i):
                 last[0] = 0.0
                 run(label, sec, pad, fn)
     finally:
+        pad.pattern = None
         pad.close()
     print("\nDone. If every step behaved as described, the DualSense path is ready.")
 

@@ -74,6 +74,14 @@ class HapticConfig:
     f_vib_max: float = 20.0           # feedback force giving full vibration [N]
     f_trig_max: float = 30.0          # feedback force giving full R2 resistance [N] (= Kh * push_depth)
     rate_hz: float = 60.0             # output report rate to the pad
+    # Optional vibration pattern (devices/vib_pattern.py), off by default: steady -> pulses -> two-motor warning
+    vib_pattern: bool = False
+    f_vib_min: float = 0.5            # below this feedback force the rumble is off [N]
+    f_pulse: float = 10.0             # pulses start here (= saturation threshold) [N]
+    f_warn: float = 20.0              # two-motor warning starts here (= failure limit) [N]
+    pulse_hz: float = 2.0             # pulse rate at f_pulse [Hz]
+    pulse_hz_max: float = 6.0         # pulse rate just below f_warn [Hz]
+    warn_hz: float = 8.0              # left/right alternation rate in the warning zone [Hz]
 
 
 @dataclass

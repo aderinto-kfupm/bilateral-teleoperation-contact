@@ -50,7 +50,7 @@ pip install -e .
 python -m pytest -q
 ```
 
-The last line should print `6 passed`. conda-forge's PyBullet is built for NumPy 2 and installs it: **do not pin
+The last line should print `20 passed`. conda-forge's PyBullet is built for NumPy 2 and installs it: **do not pin
 `numpy==1.26`** in this environment. `pydualsense` ships `hidapi.dll`, so nothing else is needed.
 Linux/macOS: `python3 -m venv .venv`, `pip install -r requirements.txt`, `pip install -e .`; for the pad also
 `libhidapi` and the udev rule from the pydualsense documentation.
@@ -128,6 +128,24 @@ it appears in every camera. Every scenario gets the same views, so the compariso
 | close-up: all four views -> side -> front -> top -> behind -> off | Triangle | V |
 | reset the trial | Options | R |
 | end the trial and save | Circle | Q |
+
+### Optional vibration pattern (`--vib-pattern`)
+
+By default the rumble only gets stronger as the feedback force grows. With `--vib-pattern` it also changes character
+(thresholds are the saturation threshold 10 N and the failure limit 20 N; all values are in `HapticConfig`):
+
+| Feedback force | Rumble |
+|---|---|
+| below 0.5 N | off |
+| 0.5 - 10 N | steady buzz on the heavy (left) motor, stronger with force |
+| 10 - 20 N | pulses on the heavy motor, 2 Hz rising to 6 Hz |
+| above 20 N | warning: left and right motors alternate at 8 Hz, full strength |
+
+The pad takes one intensity per motor at 60 Hz, so only slow patterns are possible; the zones and rates need a feel-test
+on the real pad (`python tools\test_dualsense.py --step 5` ramps a fake force through all three zones). The pattern is
+produced in the device layer: the logged cue `a_vib` is still the amplitude map, so cue-variation metrics are unchanged,
+and every condition with a cue uses the same map. Use the same setting for every participant of a study
+(`--vib-pattern` is also accepted by the `user-studies/` scripts and recorded in `session.json`).
 
 ### The task
 

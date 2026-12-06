@@ -16,6 +16,7 @@ Close Steam, DS4Windows and DSX first: they can hide or claim the pad. USB-C is 
 import time
 
 from .base import Device, OperatorInput
+from .vib_pattern import VibPattern
 
 
 def _axis(raw: int, deadzone: float) -> float:
@@ -34,6 +35,7 @@ class DualSense(Device):
         except ImportError as e:
             raise SystemExit("[dualsense] pydualsense is not installed: pip install pydualsense") from e
         self.cfg, self.haptics_on, self.TriggerModes = haptic_cfg, haptics_on, TriggerModes
+        self.pattern = VibPattern(haptic_cfg) if haptic_cfg.vib_pattern else None
         t0, err = time.time(), None
         while True:
             try:
@@ -78,14 +80,19 @@ class DualSense(Device):
 
     def render(self, a_vib: float, a_trig: float) -> None:
         now = time.perf_counter()
-        if now - self._last_out < 1.0 / self.cfg.rate_hz:
+        dt = now - self._last_out
+        if dt < 1.0 / self.cfg.rate_hz:
             return
         self._last_out = now
         if not self.haptics_on:
             a_vib = a_trig = 0.0
         a_vib, a_trig = min(1.0, max(0.0, a_vib)), min(1.0, max(0.0, a_trig))
-        self.ds.setLeftMotor(int(255 * a_vib))                 # low-frequency motor
-        self.ds.setRightMotor(int(160 * a_vib))                # high-frequency motor, softer
+        if self.pattern:                                       # optional pattern: zones by feedback force
+            left, right = self.pattern.step(self.cfg.f_trig_max * a_trig, min(dt, 0.1))
+        else:
+            left, right = int(255 * a_vib), int(160 * a_vib)   # amplitude only: heavy motor full, light motor softer
+        self.ds.setLeftMotor(left)                             # low-frequency motor
+        self.ds.setRightMotor(right)                           # high-frequency motor
         tr = self.ds.triggerR
         if a_trig > 0.01:
             tr.setMode(self.TriggerModes.Rigid)                # continuous resistance
