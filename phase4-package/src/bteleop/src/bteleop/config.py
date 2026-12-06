@@ -68,6 +68,8 @@ class ControlConfig:
 @dataclass
 class HapticConfig:
     """DualSense mapping. a_vib and a_trig are in [0, 1], Eq. (16)."""
+    screen_stick: bool = True         # left stick follows the main window's camera: right = screen right, up = away/up on screen
+                                      # (False: the surface's scene axes, as in the first version)
     v_max: float = 0.06               # left stick full deflection -> tangential speed [m/s]
     v_height: float = 0.03            # right stick full deflection -> height speed [m/s]
     push_depth: float = 0.020         # R2 fully pressed -> reference this far below the height setpoint [m]

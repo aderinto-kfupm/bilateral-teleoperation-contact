@@ -88,8 +88,10 @@ Each trial writes `results/<participant or time stamp>/<surface>_<method>_<n>.cs
 (dashboard: true vs estimated force, virtual feedback, saturation, cues, distances along the normal, progress and
 path error), and appends to `summary.csv`.
 
-On every surface the left stick moves in the surface's own axes as you see it (on the wall: right = along the
-board, up = up), the right stick moves towards/away from the surface, and R2 pushes along the normal.
+On every surface the left stick follows **the screen** (the main PyBullet window): stick right = the probe moves to the
+right on screen, stick up = it moves away from you (up on the vertical board). It reads the window's camera live, so it stays
+right if you turn the view with the mouse (`cfg.haptic.screen_stick = False` restores the old scene-fixed axes). The right
+stick moves towards/away from the surface, and R2 pushes along the normal. Scripted operators are not affected.
 `--timeout N` changes the time limit (default 40 s).
 
 ### Camera views: overview + close-up

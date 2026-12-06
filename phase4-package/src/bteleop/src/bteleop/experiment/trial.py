@@ -233,6 +233,7 @@ def run_trial(cfg, name, device, gui=False, hud=False, force_source="estimated",
     p0 = c0 + n0 * (r + task.start_height)
     overlay = Overlay(sc, name, hud, view, inset) if gui else None
     human = device.name in ("dualsense", "gamepad", "keyboard")
+    stick = (S.s1, S.s2)                    # left stick -> world axes, aligned with the main camera (updated live in the GUI)
     if hasattr(device, "bind"):
         device.bind(S)
 
@@ -271,7 +272,14 @@ def run_trial(cfg, name, device, gui=False, hud=False, force_source="estimated",
                     overlay.close()
                 sc.close()
                 return None, None
-            v_world = u.vx * S.e1 + u.vy * S.e2
+            if human and cfg.haptic.screen_stick:
+                if gui and len(rows) % 12 == 0:                      # follow the main window's camera, also if the viewer turns it
+                    cam = pb.getDebugVisualizerCamera(physicsClientId=sc.cid)
+                    if len(cam) > 9:
+                        stick = S.stick_frame(cam[8], cam[9])
+                v_world = u.vx * stick[0] + u.vy * stick[1]
+            else:                                                    # scripted operators work in the scene axes
+                v_world = u.vx * S.e1 + u.vy * S.e2
             out = ctrl.step(u, f_ctrl, tip, vel, n_true, v_world=v_world, path_ref=_path_ref(S, k, cfg.ctrl))
             margin = sc.command_tip(out["p_c"])
             if haptic:

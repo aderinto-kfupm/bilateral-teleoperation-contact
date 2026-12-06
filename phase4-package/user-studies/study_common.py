@@ -50,17 +50,17 @@ RESULTS_TEST = HERE / "results_test"                                  # any othe
 UI_TAG = "@@UI "                                                      # prefix of the lines study_ui.py understands
 
 CONTROLS = {
-    "dualsense": """Left stick   : slide the probe along the surface
+    "dualsense": """Left stick   : slide the probe as you see it: right = right, up = away from you
 Right stick  : lower / raise the probe (use it to approach the surface)
 R2 trigger   : press INTO the surface (the further you pull, the harder you push)
 Triangle     : change the close-up camera view
 Options      : start the trial again          Circle : finish the trial""",
-    "gamepad": """Left stick   : slide the probe along the surface
+    "gamepad": """Left stick   : slide the probe as you see it: right = right, up = away from you
 Right stick  : lower / raise the probe (use it to approach the surface)
 RT trigger   : press INTO the surface (the further you pull, the harder you push)
 Y            : change the close-up camera view
 Start        : start the trial again          B : finish the trial""",
-    "keyboard": """Arrow keys   : slide the probe along the surface
+    "keyboard": """Arrow keys   : slide the probe as you see it: right = right, up = away from you
 Page Down/Up : lower / raise the probe (use it to approach the surface)
 S / W        : press INTO the surface more / less (10 % per press)
 V            : change the close-up camera view
