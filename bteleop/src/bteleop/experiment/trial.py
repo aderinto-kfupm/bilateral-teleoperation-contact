@@ -222,7 +222,7 @@ def run_trial(cfg, name, device, gui=False, hud=False, force_source="estimated",
     c0, n0 = S.closest(S.path[0])
     p0 = c0 + n0 * (r + task.start_height)
     overlay = Overlay(sc, name, hud, view, inset) if gui else None
-    human = device.name in ("dualsense", "keyboard")
+    human = device.name in ("dualsense", "gamepad", "keyboard")
     if hasattr(device, "bind"):
         device.bind(S)
 

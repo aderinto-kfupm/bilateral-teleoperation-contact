@@ -28,6 +28,9 @@ def make_device(args, cfg, haptic):
     if args.operator == "dualsense":
         from .devices.dualsense import DualSense
         return DualSense(cfg.haptic, haptics_on=haptic)
+    if args.operator == "gamepad":
+        from .devices.gamepad import Gamepad
+        return Gamepad(cfg.haptic, haptics_on=haptic)
     if args.operator == "keyboard":
         from .devices.operators import Keyboard
         return Keyboard(cfg)
@@ -39,7 +42,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--scenario", default="C", help="method, or paper | extension | all")
     ap.add_argument("--surface", default="plate", choices=list(SURFACES))
-    ap.add_argument("--operator", default="scripted", choices=["scripted", "reactive", "keyboard", "dualsense"])
+    ap.add_argument("--operator", default="scripted", choices=["scripted", "reactive", "keyboard", "dualsense", "gamepad"],
+                    help="gamepad = generic XInput pad (Xbox, 8BitDo): rumble but no trigger resistance, for testing")
     ap.add_argument("--gui", action="store_true")
     ap.add_argument("--hud", action="store_true", help="text readout in the GUI (practice only)")
     ap.add_argument("--view", default="all", choices=["all", "side", "front", "top", "behind"],
