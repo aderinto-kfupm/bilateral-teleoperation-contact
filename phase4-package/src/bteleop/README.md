@@ -105,16 +105,17 @@ as a picture-in-picture:
 * `--inset panel`: PyBullet's "Synthetic Camera RGB data" pane (fixed image size: enlarging it only adds white);
 * `--inset off`: overview only.
 
-By default the close-up window shows **four views in a 2x2 grid**, all following the probe:
+By default the close-up window shows **four views in a 2x2 grid**, all following the probe. Every view is built on the
+stick frame, so in all of them **stick right moves the probe to the right of the tile and stick up moves it forward**:
 
 | View | Camera | Shows |
 |---|---|---|
-| side | beside the path, level with the surface | the gap under the probe (surface = thin line; 3 mm is ~6 % of the image) |
-| front | ahead of the probe, level with the surface | the gap, and any sideways (y) drift from the line |
-| top | above, tilted 55 deg (a straight-down view is blocked by the hand) | where the probe is on the yellow line |
-| behind | behind the probe, looking along the path | first-person-like view of the way ahead |
+| side | level with the surface, looking along stick-up | the gap under the probe (surface = thin line; 3 mm is ~6 % of the image) |
+| wide | behind and above, farther away | the probe on the surface, like the main window but following the probe |
+| top | steeply from above and behind (a straight-down view is blocked by the hand) | where the probe is on the yellow line |
+| behind | just behind the probe, looking along stick-up | first-person-like view of the way ahead |
 
-**Triangle** (pad) or **V** (keyboard) cycles: all four -> side -> front -> top -> behind -> off;
+**Triangle** (pad) or **V** (keyboard) cycles: all four -> side -> wide -> top -> behind -> off;
 `--view side` etc. starts with one view. The yellow path is a thin visual strip on the surface (no collision), so
 it appears in every camera. Every scenario gets the same views, so the comparison stays fair.
 
@@ -127,7 +128,7 @@ it appears in every camera. Every scenario gets the same views, so the compariso
 | push into the surface | **R2 travel** (full = 20 mm past the setpoint) | S / W = +/-10 % per press |
 | feel the push | **R2 resistance** grows with the feedback force | - |
 | feel contact | rumble grows with the feedback force | - |
-| close-up: all four views -> side -> front -> top -> behind -> off | Triangle | V |
+| close-up: all four views -> side -> wide -> top -> behind -> off | Triangle | V |
 | reset the trial | Options | R |
 | end the trial and save | Circle | Q |
 
