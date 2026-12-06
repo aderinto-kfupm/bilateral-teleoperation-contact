@@ -41,6 +41,7 @@ class Overlay:
         S, c = scene.surf, dict(physicsClientId=scene.cid)
         self.S = S
         self._path_strip(c)
+        self._labels(c)
         d, yaw, pitch, tgt = S.overview
         p.resetDebugVisualizerCamera(d, yaw, pitch, tgt, **c)
         self.cam_target = S.path[0].copy()
@@ -79,6 +80,15 @@ class Overlay:
                                       rgbaColor=[1, 0.8, 0, 1], **c)
             p.createMultiBody(0, -1, vis, ((a + b) / 2 + n * 0.0003).tolist(),
                               _quat(np.c_[t, bn, n]), **c)
+
+    def _labels(self, c):
+        """START and FINISH captions floating above the two markers (the markers themselves are in sim/decor.py)."""
+        p, S = self.p, self.S
+        a, b = S.path[0], S.path[-1]
+        marks = ([(a, "START / FINISH", [0.1, 0.5, 0.15])] if np.linalg.norm(a - b) < 0.02 else
+                 [(a, "START", [0.1, 0.5, 0.15]), (b, "FINISH", [0.75, 0.1, 0.1])])
+        for pt, text, rgb in marks:
+            p.addUserDebugText(text, (pt + S.closest(pt)[1] * 0.05).tolist(), rgb, 1.3, **c)
 
     def _open_window(self):
         """Resizable window (the image scales with it), at the top right of the screen, kept above PyBullet."""

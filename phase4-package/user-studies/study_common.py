@@ -89,8 +89,13 @@ class Study:
     surface: str        # bteleop surface
     conditions: list    # methods (bteleop.experiment.scenarios.METHODS keys)
     story: str          # the real-world situation, read to the participant
-    task: str           # what to do, in plain words
+    task: str           # how to do it, in plain words
     tests: str          # what the study is about (experimenter only)
+    objective: str = ""         # the goal, one clear sentence (shown in the briefing and before every trial)
+    fail_force: str = ""        # the four ways to fail, in the scenario's words (same rules the scoring applies)
+    fail_contact: str = ""
+    fail_path: str = ""
+    fail_end: str = ""          # may contain {limit}: the time limit in seconds
 
 
 def condition_order(conditions, index):
@@ -115,6 +120,45 @@ def participant_index(pid):
     return int(digits) - 1 if digits else sum(map(ord, pid))
 
 
+# ---------------------------------------------------------------------------------------------------- objectives and results
+# The four rules the scoring applies (bteleop.experiment.metrics), in the scenario's words from the Study.
+RULE_OK = dict(force="Your pressure stayed under 20 N.",
+               contact="You never lost contact for more than 1 second.",
+               path="You covered at least 90 % of the line.",
+               end="You reached the FINISH flag in time.")
+RULE_NAMES = {"force": "Pressure", "contact": "Contact", "path": "Coverage", "end": "Finish"}
+
+
+def time_limit(study, timeout=None):
+    """The time limit a person gets [s] (the same formula as trial_cfg, without the scripted operator's pace)."""
+    return int(round(timeout or max(40.0, 20.0 + SURFACES[study.surface](0.0).length / 0.02)))
+
+
+def briefing_payload(study, operator="dualsense", timeout=None):
+    """What the participant reads before the study: situation, objective, how, and the ways to fail."""
+    fails = [study.fail_force, study.fail_contact, study.fail_path, study.fail_end.format(limit=time_limit(study, timeout))]
+    situation = study.story.removeprefix("SCENARIO: ")
+    return dict(title=study.title, image=study.surface, situation=situation[:1].upper() + situation[1:],
+                objective=study.objective, how=study.task, fails=[f for f in fails if f],
+                controls=CONTROLS.get(operator, CONTROLS["dualsense"]))
+
+
+def result_payload(study, m, practice, timeout=None):
+    """The outcome of one trial as a checklist of the same rules, for the participant (no numbers, no method names)."""
+    reason = m["fail_reason"]
+    bad = dict(force="peak force" in reason, contact="contact lost" in reason or "no contact" in reason,
+               path="coverage" in reason, end="timeout" in reason or "ended before" in reason)
+    texts = dict(force=study.fail_force, contact=study.fail_contact, path=study.fail_path,
+                 end="You stopped early or ran out of time before the FINISH flag.")
+    rules = [dict(key=k, name=RULE_NAMES[k], ok=not bad[k], text=RULE_OK[k] if not bad[k] else texts[k]) for k in RULE_OK]
+    if "joint limit" in reason:
+        rules.append(dict(key="arm", name="Robot arm", ok=False, text="The robot arm was stretched to the limit of its reach: move more gently."))
+    ok = bool(m["success"])
+    return dict(passed=ok, practice=practice, rules=rules,
+                title=("Practice: " if practice else "") + ("trial passed" if ok else "trial failed"),
+                time=f"Time used: {m['time_s']:.0f} s of {time_limit(study, timeout)} s")
+
+
 # ---------------------------------------------------------------------------------------------------- how questions are asked
 # A form item is a dict: key, label, kind = "scale" (whole number lo..hi) | "choice" (one of choices) | "text" (free, optional).
 def scale(key, label, lo, hi):
@@ -133,6 +177,16 @@ class ConsoleIO:
 
     def confirm(self, text):
         return input(f"  {text} [y/n]: ").strip().lower() == "y"
+
+    def briefing(self, b, button="I understand: start"):
+        print(f"\n=== {b['title']} ===\nTHE SITUATION\n{b['situation']}\n\nYOUR OBJECTIVE\n{b['objective']}\n\nHOW\n{b['how']}\n\n"
+              "YOU FAIL IF\n" + "\n".join(f"  x {f}" for f in b["fails"]) + f"\n\nCONTROLS\n{b['controls']}\n")
+        input(f"  [{button}] press Enter... ")
+
+    def result(self, r, button="Continue"):
+        print(f"\n--- {r['title'].upper()} ---\n" + "\n".join(f"  [{'ok' if x['ok'] else 'X '}] {x['text']}" for x in r["rules"])
+              + f"\n  {r['time']}")
+        input(f"  [{button}] press Enter... ")
 
     def form(self, title, items):
         print(f"\n--- {title} ---")
@@ -167,6 +221,12 @@ class AutoIO:
 
     def confirm(self, text):
         return True
+
+    def briefing(self, b, button="I understand: start"):
+        pass
+
+    def result(self, r, button="Continue"):
+        pass
 
     def form(self, title, items):
         out = {}
@@ -212,6 +272,12 @@ class JsonIO:
 
     def confirm(self, text):
         return bool(self._ask("confirm", text=text))
+
+    def briefing(self, b, button="I understand: start"):
+        self._ask("briefing", button=button, **b)
+
+    def result(self, r, button="Continue"):
+        self._ask("result", button=button, **r)
 
     def form(self, title, items):
         return self._ask("form", title=title, items=items)
@@ -372,23 +438,27 @@ def run_study(study):
             started=time.strftime("%Y-%m-%d %H:%M:%S"), tests=study.tests,
             methods={n: DESCRIPTION[n] for n in order}), indent=1))
 
-        controls = CONTROLS.get(args.operator, CONTROLS["dualsense"])
         end, reset = END_RESET.get(args.operator, END_RESET["dualsense"])
-        io.info(study.title, f"{study.story}\n\nYOUR TASK: {study.task}", button="Ready", mono="CONTROLS\n" + controls)
+        brief = briefing_payload(study, args.operator, args.timeout)
+        reminder = (study.objective + "\n\nYou fail if:\n" + "\n".join("  x " + f for f in brief["fails"])) if study.objective else study.task
+        io.briefing(brief)
         for b, name in enumerate(order, 1):
             if name in done:
                 continue
             head = f"Condition {b} of {len(order)}"
             if not args.no_practice:
-                io.info(f"{head}: practice", "Take your time and try the surface. This trial is not scored.",
+                io.info(f"{head}: practice", "This trial is not scored: take your time and try the surface.\n\n" + reminder,
                         button="Start practice trial")
                 io.status(f"{head}, practice trial in progress. {end} ends the trial, {reset} restarts it.")
-                run_one(study, args, outdir, device, name, b, "practice", True, seed=100 * b)
+                m = run_one(study, args, outdir, device, name, b, "practice", True, seed=100 * b)
+                if m:
+                    io.result(result_payload(study, m, True, args.timeout))
             for t in range(1, args.trials + 1):
-                io.info(f"{head}: trial {t} of {args.trials}", "Follow the yellow line to its end, in contact, "
-                        "without pressing hard.", button="Start trial")
+                io.info(f"{head}: trial {t} of {args.trials}", reminder, button="Start trial")
                 io.status(f"{head}, trial {t} of {args.trials} in progress. {end} ends the trial, {reset} restarts it.")
-                run_one(study, args, outdir, device, name, b, f"t{t}", False, seed=100 * b + t)
+                m = run_one(study, args, outdir, device, name, b, f"t{t}", False, seed=100 * b + t)
+                if m:
+                    io.result(result_payload(study, m, False, args.timeout))
             io.status(f"{head}: questionnaire")
             questionnaire(study, args, outdir, name, b, io)
             if b < len(order):

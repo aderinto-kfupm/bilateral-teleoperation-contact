@@ -21,6 +21,12 @@ STUDY = Study(
           "right as you see them (left stick: right and up). Keep contact the whole way. In some conditions the robot "
           "helps with the pressing and with staying on the line."),
     tests="H3: C vs baseline. Guidance: Xguide vs C (path error, coverage, time, workload) on a long, cornered path.",
+    objective=("Write the letters A, C and G on the board in one stroke: follow the yellow line from the green START flag to the "
+               "red FINISH flag (82 cm), with the chalk touching the board the whole way."),
+    fail_force="You press harder than 20 N: the chalk breaks.",
+    fail_contact="The chalk lifts off the board for more than 1 second: the stroke is broken.",
+    fail_path="You skip more than 10 % of the letters: only the parts you touch within 2 cm of the yellow line count as written.",
+    fail_end="You stop early, or do not reach the FINISH flag within {limit} seconds.",
 )
 
 if __name__ == "__main__":

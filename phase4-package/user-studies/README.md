@@ -23,6 +23,12 @@ close-up window open as usual. Data are written exactly as with the terminal scr
 
 - **Buttons:** *Check the pad* opens the hardware test in a console; *Test run (no person)* runs the flow with a scripted
   operator and saves nothing under `results/`; *Open results folder*; *Analyze results* (runs `analyze.py`).
+- **What the participant sees.** After consent, a **briefing** (a picture of the scene, the situation, the objective, how to do
+  it, the four ways to **fail**, the controls) that must be confirmed before anything starts; a reminder of the objective and
+  the failure rules before every trial; and after every trial a **result card** that ticks or crosses each rule (pressure under
+  20 N, contact never lost for more than 1 s, at least 90 % of the line covered, FINISH reached in time). The rules are exactly
+  the ones the scoring applies, worded for the scenario (paint damaged, weld scan interrupted, band left uneven, chalk breaks).
+  The card shows no numbers and no method names. *Preview briefing* on the setup page shows any briefing as the participant sees it.
 - **The log is hidden on purpose**: it names the method. Keep it hidden while the participant can see the screen.
 - The launcher minimises while a trial runs and comes back for the next prompt. Press Circle on the pad (or close the PyBullet
   window) to end a trial early. *Stop session* stops at the next prompt; during a trial it asks first, then stops at once and

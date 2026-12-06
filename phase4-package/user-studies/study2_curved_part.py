@@ -19,6 +19,12 @@ STUDY = Study(
     task=("Lower the probe onto the pipe, then follow the yellow seam to its end, staying in contact the whole way. "
           "In some conditions the robot adjusts the pressing itself: if so, just keep steering along the line."),
     tests="H3: C and X vs baseline. H4: X vs C on curvature (RMS error to the 5 N target, peak force, contact loss).",
+    objective=("Scan the weld seam over the top of the pipe: slide the probe along the seam from the green START flag to the red "
+               "FINISH flag (20 cm), touching the pipe the whole way."),
+    fail_force="You press harder than 20 N: the pipe wall is dented.",
+    fail_contact="The probe lifts off the pipe for more than 1 second: the weld scan is interrupted.",
+    fail_path="You skip more than 10 % of the seam: only the parts you touch within 2 cm of the seam count as scanned.",
+    fail_end="You stop early, or do not reach the FINISH flag within {limit} seconds.",
 )
 
 if __name__ == "__main__":

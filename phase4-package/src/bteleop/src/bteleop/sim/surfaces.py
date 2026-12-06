@@ -56,6 +56,7 @@ class Surface:
 
 class Plate(Surface):
     name = "plate"
+    rgba = [0.88, 0.91, 0.95, 1]       # painted aircraft skin
 
     def __init__(self, table_z):
         super().__init__(table_z)
@@ -107,6 +108,7 @@ class Slope(Surface):
 class Cylinder(Surface):
     """Convex cylinder, axis along y; the path runs over the crown along x."""
     name = "cylinder"
+    rgba = [0.50, 0.55, 0.60, 1]       # steel pipe
 
     def __init__(self, table_z, R=0.30):
         super().__init__(table_z)
@@ -135,6 +137,7 @@ class Cylinder(Surface):
 class Dome(Surface):
     """Spherical cap; the path is a circle around the top, so the normal turns all the way round."""
     name = "dome"
+    rgba = [0.72, 0.74, 0.78, 1]       # stainless pressure-vessel end cap
 
     def __init__(self, table_z, R=0.20, rho=0.06):
         super().__init__(table_z)

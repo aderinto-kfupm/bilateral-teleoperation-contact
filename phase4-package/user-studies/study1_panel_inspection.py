@@ -19,6 +19,12 @@ STUDY = Study(
     task=("Lower the probe onto the panel (right stick), pull R2 gently to keep contact, and slide along the yellow "
           "line to its far end (left stick) without losing contact for more than 1 s and without pressing hard."),
     tests="H1: B vs A (cue smoothness, command oscillation). H2: C vs B (peak force, time above 10 N). H3: A/B/C vs baseline.",
+    objective=("Inspect the marked line: slide the probe from the green START flag to the red FINISH flag (20 cm), "
+               "touching the panel the whole way."),
+    fail_force="You press harder than 20 N: the paint is damaged.",
+    fail_contact="The probe lifts off the panel for more than 1 second: the inspection reading is lost.",
+    fail_path="You skip more than 10 % of the line: only the parts you touch within 2 cm of the line count as inspected.",
+    fail_end="You stop early, or do not reach the FINISH flag within {limit} seconds.",
 )
 
 if __name__ == "__main__":

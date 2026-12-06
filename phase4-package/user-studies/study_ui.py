@@ -59,6 +59,36 @@ def load_studies():
     return out, None
 
 
+def grab_own_window(root):
+    """A picture of this Tk window alone (Windows PrintWindow), so that nothing in front of it can end up in a screenshot."""
+    import ctypes
+    from ctypes import wintypes
+
+    from PIL import Image
+    user, gdi = ctypes.windll.user32, ctypes.windll.gdi32
+    hwnd = user.GetParent(root.winfo_id()) or root.winfo_id()
+    rect = wintypes.RECT()
+    user.GetWindowRect(hwnd, ctypes.byref(rect))
+    w, h = rect.right - rect.left, rect.bottom - rect.top
+
+    class Header(ctypes.Structure):
+        _fields_ = [("size", ctypes.c_uint32), ("width", ctypes.c_int32), ("height", ctypes.c_int32), ("planes", ctypes.c_uint16),
+                    ("bits", ctypes.c_uint16), ("compression", ctypes.c_uint32), ("image", ctypes.c_uint32), ("xppm", ctypes.c_int32),
+                    ("yppm", ctypes.c_int32), ("used", ctypes.c_uint32), ("important", ctypes.c_uint32)]
+    hdc = user.GetWindowDC(hwnd)
+    mem = gdi.CreateCompatibleDC(hdc)
+    bmp = gdi.CreateCompatibleBitmap(hdc, w, h)
+    gdi.SelectObject(mem, bmp)
+    user.PrintWindow(hwnd, mem, 2)                                       # 2 = PW_RENDERFULLCONTENT
+    header = Header(ctypes.sizeof(Header), w, -h, 1, 32, 0, 0, 0, 0, 0, 0)
+    buf = ctypes.create_string_buffer(w * h * 4)
+    gdi.GetDIBits(mem, bmp, 0, h, buf, ctypes.byref(header), 0)
+    gdi.DeleteObject(bmp)
+    gdi.DeleteDC(mem)
+    user.ReleaseDC(hwnd, hdc)
+    return Image.frombuffer("RGBA", (w, h), buf, "raw", "BGRA", 0, 1).convert("RGB")
+
+
 def open_path(path):
     path = Path(path)
     path.mkdir(parents=True, exist_ok=True)
@@ -79,8 +109,9 @@ class App:
         self.q, self.log_lines = queue.Queue(), deque(maxlen=60)
         self.prompts, self.mode, self.stopping, self.outcome = 0, None, False, None
         self.operator = "dualsense"
+        self.keep = []                                                  # references to images shown in the cards
         root.title("KFUPM user studies: bilateral teleoperation")
-        w, h = min(860, root.winfo_screenwidth() - 40), min(800, root.winfo_screenheight() - 90)
+        w, h = min(960, root.winfo_screenwidth() - 40), min(820, root.winfo_screenheight() - 90)
         root.geometry(f"{w}x{h}+20+20")
         root.minsize(min(760, w), min(560, h))
         root.configure(bg=BG)
@@ -173,6 +204,7 @@ class App:
         bf.grid(row=row, column=0, columnspan=3, sticky="w", pady=(18, 4))
         self.start_btn = self.button(bf, "Start session", self.start, primary=True)
         self.start_btn.pack(side="left", padx=(0, 10))
+        self.button(bf, "Preview briefing", self.preview).pack(side="left", padx=4)
         self.button(bf, "Check the pad", self.check_pad).pack(side="left", padx=4)
         self.button(bf, "Test run (no person)", self.test_run).pack(side="left", padx=4)
         row += 1
@@ -254,10 +286,17 @@ class App:
         self.stop_btn = tk.Button(top, text="Stop session", command=self.stop, font=("Segoe UI", 10), relief="flat", bg="#F3DAD7",
                                   fg=RED, cursor="hand2", padx=10, pady=3)
         self.stop_btn.pack(side="right")
-        tk.Label(f, textvariable=self.status_var, bg=LIGHT, fg=DARK, font=FONT, anchor="w", padx=10, pady=6, wraplength=760,
-                 justify="left").pack(fill="x", pady=(6, 8))
+        self.status_lbl = tk.Label(f, textvariable=self.status_var, bg=LIGHT, fg=DARK, font=FONT, anchor="w", padx=10, pady=6,
+                                   wraplength=860, justify="left")
         self.prompt = tk.Frame(f, bg=BG)
         self.prompt.pack(fill="both", expand=True)
+
+        def show_status(*_):                                  # no empty coloured bar when there is nothing to say
+            if self.status_var.get():
+                self.status_lbl.pack(fill="x", pady=(6, 8), before=self.prompt)
+            else:
+                self.status_lbl.pack_forget()
+        self.status_var.trace_add("write", show_status)
         bottom = tk.Frame(f, bg=BG)
         bottom.pack(fill="x", side="bottom")
         self.log_btn = tk.Button(bottom, text="Show log (experimenter only)", command=self.toggle_log, font=("Segoe UI", 9), relief="flat",
@@ -448,8 +487,11 @@ class App:
                 self.root.iconify()
             return
         self.front()
+        if kind != "form":
+            self.status_var.set("")                       # the trial is over: drop the stale "in progress" line
         self.pending, self.prompts = msg["id"], self.prompts + 1
-        {"info": self.show_info, "confirm": self.show_confirm, "form": self.show_form}[kind](msg)
+        {"info": self.show_info, "confirm": self.show_confirm, "form": self.show_form,
+         "briefing": self.show_briefing, "result": self.show_result}[kind](msg)
         if self.shots:
             self.root.after(500, lambda: self.snap(f"{self.prompts:02d}_{kind}"))
         if self.selftest:
@@ -465,6 +507,114 @@ class App:
         self.button(self.prompt, msg["button"], go, primary=True).pack(anchor="w", pady=18)
         self.root.bind("<Return>", go)
         self.current = dict(submit=go, fill=lambda: None)
+
+    # ------------------------------------------------------------------------------------------ briefing and result cards
+    def scroll_area(self, parent):
+        """A vertically scrolling frame (mouse wheel works); returns the inner frame to put widgets in."""
+        outer = tk.Frame(parent, bg=BG)
+        outer.pack(fill="both", expand=True)
+        canvas = tk.Canvas(outer, bg=BG, highlightthickness=0)
+        sb = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
+        inner = tk.Frame(canvas, bg=BG)
+        win = canvas.create_window((0, 0), window=inner, anchor="nw")
+        inner.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(win, width=e.width))
+        canvas.configure(yscrollcommand=sb.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        self.root.bind_all("<MouseWheel>", lambda e: canvas.yview_scroll(int(-e.delta / 120), "units"))
+        return inner
+
+    def load_image(self, name, width):
+        path = PKG / "shared" / "figures" / f"surface_{name}.png"
+        try:
+            from PIL import Image, ImageTk
+            im = Image.open(path)
+            img = ImageTk.PhotoImage(im.resize((width, int(im.height * width / im.width)), Image.Resampling.LANCZOS))
+        except Exception:
+            try:
+                img = tk.PhotoImage(file=str(path)).subsample(max(1, 900 // width))
+            except tk.TclError:
+                return None
+        self.keep.append(img)                                          # Tk drops images that nothing refers to
+        return img
+
+    def build_briefing(self, parent, b):
+        """What the participant reads before a study: the scene, the situation, the objective and the ways to fail."""
+        tk.Label(parent, text=b["title"], font=H1, fg=DARK, bg=BG, anchor="w").pack(anchor="w", pady=(2, 0))
+        tk.Label(parent, text="Read this before you start.", font=FONT, fg=GREY, bg=BG).pack(anchor="w", pady=(0, 8))
+        cols = tk.Frame(parent, bg=BG)
+        cols.pack(fill="x")
+        left, right = tk.Frame(cols, bg=BG), tk.Frame(cols, bg=BG)
+        left.pack(side="left", anchor="n", padx=(0, 14))
+        right.pack(side="left", fill="both", expand=True, anchor="n")
+        img = self.load_image(b["image"], 400)
+        if img:
+            tk.Label(left, image=img, bg=BG, bd=1, relief="solid").pack(anchor="w")
+        tk.Label(left, text="What you will see: the green flag is START, the red flag is FINISH and the yellow line is your path.",
+                 font=("Segoe UI", 10), fg=GREY, bg=BG, wraplength=400, justify="left").pack(anchor="w", pady=(4, 0))
+
+        def card(title, body, bg, title_fg=DARK, bold=False):
+            f = tk.Frame(right, bg=bg, padx=12, pady=8)
+            f.pack(fill="x", pady=(0, 8))
+            tk.Label(f, text=title, font=("Segoe UI", 9, "bold"), fg=title_fg, bg=bg, anchor="w").pack(fill="x")
+            tk.Label(f, text=body, font=FONT_B if bold else FONT, bg=bg, wraplength=440, justify="left", anchor="w").pack(fill="x", pady=(2, 0))
+
+        card("THE SITUATION", b["situation"], LIGHT)
+        card("YOUR OBJECTIVE", b["objective"], "#D5EBDA", GREEN, bold=True)
+        card("HOW", b["how"], LIGHT)
+        card("YOU FAIL IF", "\n".join("✗  " + f for f in b["fails"]), "#F9E4E1", RED)
+        tk.Label(parent, text="CONTROLS\n" + b["controls"], font=MONO, bg=LIGHT, justify="left", anchor="w", padx=12, pady=8).pack(
+            fill="x", pady=(2, 0))
+
+    def show_briefing(self, msg):
+        self.clear_prompt()
+        foot = tk.Frame(self.prompt, bg=BG)
+        foot.pack(side="bottom", fill="x", pady=(8, 0))
+        self.build_briefing(self.scroll_area(self.prompt), msg)
+        go = lambda *_: self.reply(True)                              # noqa: E731
+        self.button(foot, msg["button"], go, primary=True).pack(anchor="w")
+        self.root.bind("<Return>", go)
+        self.current = dict(submit=go, fill=lambda: None)
+
+    def show_result(self, msg):
+        self.clear_prompt()
+        ok = msg["passed"]
+        tint = "#DCEFE0" if ok else "#F9E4E1"
+        foot = tk.Frame(self.prompt, bg=BG)
+        foot.pack(side="bottom", fill="x", pady=(8, 0))
+        banner = tk.Frame(self.prompt, bg=tint)
+        banner.pack(fill="x", pady=(8, 10))
+        title = msg["title"][0].upper() + msg["title"][1:]
+        tk.Label(banner, text=("✓  " if ok else "✗  ") + title, font=("Segoe UI", 22, "bold"), fg=GREEN if ok else RED,
+                 bg=tint).pack(anchor="w", padx=16, pady=12)
+        for r in msg["rules"]:
+            row = tk.Frame(self.prompt, bg=LIGHT if r["ok"] else "#F9E4E1", padx=12, pady=7)
+            row.pack(fill="x", pady=2)
+            tk.Label(row, text="✓" if r["ok"] else "✗", font=("Segoe UI", 14, "bold"), fg=GREEN if r["ok"] else RED,
+                     bg=row["bg"], width=2).pack(side="left")
+            tk.Label(row, text=r["text"], font=FONT if r["ok"] else FONT_B, fg="black" if r["ok"] else RED, bg=row["bg"],
+                     wraplength=720, justify="left").pack(side="left", anchor="w")
+        tk.Label(self.prompt, text=msg["time"] + ("   |   a practice trial: not scored" if msg["practice"] else ""), font=("Segoe UI", 10),
+                 fg=GREY, bg=BG).pack(anchor="w", pady=(10, 0))
+        go = lambda *_: self.reply(True)                              # noqa: E731
+        self.button(foot, msg["button"], go, primary=True).pack(anchor="w")
+        self.root.bind("<Return>", go)
+        self.current = dict(submit=go, fill=lambda: None)
+
+    def preview(self):
+        """Open the briefing of the selected study in its own window, as the participant will see it."""
+        _, st = self.study()
+        if not st:
+            return
+        from study_common import briefing_payload
+        top = tk.Toplevel(self.root)
+        top.title("Briefing preview: " + st.title)
+        top.configure(bg=BG)
+        top.geometry(f"960x{min(820, self.root.winfo_screenheight() - 90)}+60+40")
+        pad = tk.Frame(top, bg=BG)
+        pad.pack(fill="both", expand=True, padx=18, pady=12)
+        self.build_briefing(self.scroll_area(pad), briefing_payload(st, self.op_var.get()))
 
     def show_confirm(self, msg):
         self.clear_prompt()
@@ -556,16 +706,9 @@ class App:
 
     def snap(self, name):
         try:
-            from PIL import ImageGrab
-            self.root.attributes("-topmost", True)                     # the grab is a screen region: bring the window in front
-            self.root.lift()
             self.root.update()
-            x, y, w, h = self.root.winfo_rootx(), self.root.winfo_rooty(), self.root.winfo_width(), self.root.winfo_height()
             Path(self.shots).mkdir(parents=True, exist_ok=True)
-            full = ImageGrab.grab()                                    # Windows display scaling: grab pixels are physical,
-            k = full.width / self.root.winfo_screenwidth()             # Tk's are logical, so calibrate the crop
-            full.crop((int(x * k), int(y * k), int((x + w) * k), int((y + h) * k))).save(Path(self.shots) / f"{name}.png")
-            self.root.attributes("-topmost", False)
+            grab_own_window(self.root).save(Path(self.shots) / f"{name}.png")       # only this window, never the screen
         except Exception as e:                                         # a screenshot is a dev aid, never fatal
             print("snapshot failed:", e)
 
@@ -617,6 +760,14 @@ class App:
         if self.shots:
             self.refresh()
             self.snap("00_setup")
+        for k in range(len(self.studies)):                                    # every briefing must build (the preview window)
+            self.study_var.set(self.studies[k][1].title)
+            self.preview()
+            self.root.update()
+            for w in self.root.winfo_children():
+                if isinstance(w, tk.Toplevel):
+                    w.destroy()
+        self.study_var.set(st.title)
         cmd = [sys.executable, "-u", str(HERE / f"{script}.py"), "--participant", "P91", "--operator", "scripted", "--headless",
                "--trials", "1", "--no-practice", "--ui", "--out", str(self.results)]
         self.operator = "scripted"

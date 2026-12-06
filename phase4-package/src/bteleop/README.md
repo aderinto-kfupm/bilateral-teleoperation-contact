@@ -155,6 +155,14 @@ install: `python -m bteleop.run --scenario C --operator gamepad --gui`. Same map
 DualSense (`--vib-pattern` works too). There is **no trigger resistance**, so participants would feel less than the design
 intends: use it to test the software, not to collect study data. Check the pad with `python tools\check_gamepad.py`.
 
+### Scenery (`sim/decor.py`)
+
+Each surface is dressed as its user-study scenario, so the scene explains itself: an **aircraft panel** (plate: livery stripes,
+rivets), a **pipe with a weld seam** (cylinder: seam ridges, heat-tinted band, flanges), a **pressure-vessel end cap** (dome:
+bolted flange, dull band to polish) and a **framed board with a chalk tray** (wall). Every path has a green **START** and a red
+**FINISH** flag (the dome ring starts and finishes at the same place), with captions in the GUI. The scenery is visual only
+(collision shape -1), so no force or result changes (`tests/test_decor.py` checks this); `cfg.sim.scenery = False` turns it off.
+
 ### The task
 
 The probe starts 30 mm above the yellow line. Lower it with the right stick until it touches, press R2 to keep

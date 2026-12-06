@@ -20,6 +20,12 @@ STUDY = Study(
           "finish where you started. In some conditions the robot helps with the pressing and keeps you near the "
           "ring: just keep moving along it."),
     tests="H4: X vs C. Guidance: Xguide vs X (path error RMS/max, coverage, completion time, workload).",
+    objective=("Polish the whole dull band around the top of the dome: go once round the ring (about 36 cm), from the flags back "
+               "to the flags, touching the dome the whole way."),
+    fail_force="You press harder than 20 N: the polished surface is marked.",
+    fail_contact="The polishing tool lifts off the dome for more than 1 second: the band is left uneven.",
+    fail_path="You skip more than 10 % of the ring: only the parts you touch within 2 cm of the yellow line count as polished.",
+    fail_end="You stop early, or do not get back to the START/FINISH flags within {limit} seconds.",
 )
 
 if __name__ == "__main__":
