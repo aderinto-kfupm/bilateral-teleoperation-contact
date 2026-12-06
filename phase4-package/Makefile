@@ -1,9 +1,13 @@
-.PHONY: all assets paper slides report studies-check test sync-src clean
+.PHONY: all assets paper slides report studies-check ui test sync-src clean
 
 # PY must be a Python with pybullet, numpy and matplotlib (the `bteleop` environment); LaTeX needs latexmk.
 PY ?= python
 
 all: assets paper slides report
+
+# The on-screen launcher for running the user studies (same as double-clicking user-studies/launch_studies.bat).
+ui:
+	$(PY) user-studies/study_ui.py
 
 # The implementation's own tests (src/bteleop/tests); no pad and no window needed.
 test:

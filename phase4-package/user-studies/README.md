@@ -14,6 +14,25 @@ Conditions: `baseline` = direct position teleoperation, no cue; `A` = admittance
 from the virtual force; `C` = B + force saturation (the paper's method); `X` = C + force tracking along an estimated
 normal; `Xguide` = X + path guidance. Hypotheses H1-H5 are in the report (Sec. V).
 
+## Launcher (recommended)
+
+Double-click `launch_studies.bat` (or run `python study_ui.py`). Pick the study, type the participant ID ("Next free ID"
+suggests one and the page shows the condition order for it), choose the controller and press **Start session**. Consent, the
+background questions, the 1-7 ratings and every "press Start" prompt appear as on-screen forms; the PyBullet window and the
+close-up window open as usual. Data are written exactly as with the terminal scripts below, which are what the launcher runs.
+
+- **Buttons:** *Check the pad* opens the hardware test in a console; *Test run (no person)* runs the flow with a scripted
+  operator and saves nothing under `results/`; *Open results folder*; *Analyze results* (runs `analyze.py`).
+- **The log is hidden on purpose**: it names the method. Keep it hidden while the participant can see the screen.
+- The launcher minimises while a trial runs and comes back for the next prompt. Press Circle on the pad (or close the PyBullet
+  window) to end a trial early. *Stop session* stops at the next prompt; during a trial it asks first, then stops at once and
+  switches the pad's rumble and trigger off.
+- If a session stops, start the same participant again: conditions already rated are skipped.
+- Needs pybullet, numpy, matplotlib, pydualsense and opencv-python. The `.bat` looks for the `bteleop` conda environment; set
+  `BTELEOP_PY=C:\path\to\python.exe` to use another Python.
+- `python study_ui.py --selftest` (or `launch_studies.bat --selftest`) checks the launcher end to end with a scripted operator in
+  about 25 s, no pad needed.
+
 ## Before the first participant
 
 1. Environment with pybullet, numpy, matplotlib, pydualsense and opencv-python (see `../src/bteleop/README.md`, "Install").

@@ -1,0 +1,624 @@
+"""Launcher for the user studies: pick the study, type the participant ID, press Start. Consent, background questions,
+the 1-7 ratings and the "press Start" prompts are shown on screen instead of in the terminal.
+
+    python study_ui.py                      (or double-click launch_studies.bat)
+    python study_ui.py --selftest           automated check of the launcher with a scripted operator (no person, no pad)
+
+How it works: the launcher starts the normal study script (study1_... to study4_...) as a subprocess with --ui. The script
+sends each question as one line `@@UI {json}`; the launcher shows it and answers with one JSON line. Everything else the
+script prints goes to the log (hidden by default: it names the method, so keep it hidden while a participant can see the
+screen). The PyBullet window and the close-up window open as usual. Data are written exactly as with the terminal version.
+"""
+import argparse
+import importlib
+import importlib.util
+import json
+import os
+import queue
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import tkinter as tk
+from collections import deque
+from pathlib import Path
+from tkinter import messagebox, ttk
+from tkinter.scrolledtext import ScrolledText
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+PKG = HERE.parent
+LOGO = PKG / "shared" / "figures" / "kfupm_logo.png"
+BTELEOP = PKG / "src" / "bteleop"
+SCRIPTS = ["study1_panel_inspection", "study2_curved_part", "study3_dome_polishing", "study4_wall_marking"]
+UI_TAG = "@@UI "
+
+GREEN, DARK, LIGHT, MID, BG = "#337F41", "#1F5130", "#E3EFE6", "#9CC5A4", "#F7FAF8"
+AMBER, RED, GREY = "#B7791F", "#B03A2E", "#5A665D"
+FONT = ("Segoe UI", 11)
+FONT_B = ("Segoe UI", 11, "bold")
+H1 = ("Segoe UI", 19, "bold")
+MONO = ("Consolas", 10)
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+NEW_CONSOLE = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+
+
+def env_status():
+    return {m: importlib.util.find_spec(m) is not None for m in ("pybullet", "numpy", "matplotlib", "pydualsense", "cv2")}
+
+
+def load_studies():
+    """[(script name, Study)] from the study scripts (single source of truth), and an error text if that failed."""
+    out = []
+    for s in SCRIPTS:
+        try:
+            out.append((s, importlib.import_module(s).STUDY))
+        except BaseException as e:                       # study_common exits with a message if pybullet etc. is missing
+            return out, str(e) or repr(e)
+    return out, None
+
+
+def open_path(path):
+    path = Path(path)
+    path.mkdir(parents=True, exist_ok=True)
+    if sys.platform.startswith("win"):
+        os.startfile(path)                               # noqa: S606
+    else:
+        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(path)])
+
+
+class App:
+    def __init__(self, root, results_root, selftest=False, shots=None):
+        self.root, self.results = root, Path(results_root)
+        self.selftest, self.shots = selftest, shots
+        self.studies, self.err = load_studies()
+        self.env = env_status()
+        self.proc, self.pending, self.current = None, None, None
+        self.q, self.log_lines = queue.Queue(), deque(maxlen=60)
+        self.prompts, self.mode, self.stopping, self.outcome = 0, None, False, None
+        self.operator = "dualsense"
+        root.title("KFUPM user studies: bilateral teleoperation")
+        w, h = min(860, root.winfo_screenwidth() - 40), min(800, root.winfo_screenheight() - 90)
+        root.geometry(f"{w}x{h}+20+20")
+        root.minsize(min(760, w), min(560, h))
+        root.configure(bg=BG)
+        root.protocol("WM_DELETE_WINDOW", self.close)
+        self.header()
+        self.body = tk.Frame(root, bg=BG)
+        self.body.pack(fill="both", expand=True, padx=18, pady=(10, 14))
+        self.setup_page = self.build_setup()
+        self.session_page = self.build_session()
+        self.show("setup")
+        root.after(40, self.poll)
+
+    # ------------------------------------------------------------------------------------------ pages
+    def header(self):
+        bar = tk.Frame(self.root, bg=GREEN, height=70)
+        bar.pack(fill="x")
+        bar.pack_propagate(False)
+        tk.Label(bar, text="User studies", bg=GREEN, fg="white", font=("Segoe UI", 20, "bold")).pack(side="left", padx=18)
+        tk.Label(bar, text="Bilateral teleoperation for safe surface-contact tasks", bg=GREEN, fg=LIGHT, font=FONT).pack(side="left")
+        try:
+            self.logo = tk.PhotoImage(file=str(LOGO)).subsample(5, 5)
+            tk.Label(bar, image=self.logo, bg=GREEN).pack(side="right", padx=14)
+        except tk.TclError:
+            pass
+
+    def show(self, name):
+        for p in (self.setup_page, self.session_page):
+            p.pack_forget()
+        (self.setup_page if name == "setup" else self.session_page).pack(fill="both", expand=True)
+
+    def button(self, parent, text, cmd, primary=False, **kw):
+        return tk.Button(parent, text=text, command=cmd, font=FONT_B if primary else FONT, relief="flat", cursor="hand2",
+                         bg=GREEN if primary else LIGHT, fg="white" if primary else DARK, activebackground=DARK if primary else MID,
+                         activeforeground="white" if primary else DARK, disabledforeground="#CFE3D3" if primary else GREY,
+                         padx=18, pady=8, **kw)
+
+    def build_setup(self):
+        f = tk.Frame(self.body, bg=BG)
+        names = [s.title for _, s in self.studies]
+        self.study_var, self.pid_var = tk.StringVar(value=names[0] if names else ""), tk.StringVar()
+        self.op_var, self.trials_var = tk.StringVar(value="dualsense"), tk.IntVar(value=2)
+        self.practice_var, self.vib_var = tk.BooleanVar(value=True), tk.BooleanVar(value=False)
+        self.hint_var, self.story_var = tk.StringVar(), tk.StringVar()
+        row = 0
+
+        def label(text, r, **kw):
+            tk.Label(f, text=text, bg=BG, fg=DARK, font=FONT_B, anchor="w", **kw).grid(row=r, column=0, sticky="nw", pady=(8, 2))
+
+        label("Study", row)
+        cb = ttk.Combobox(f, textvariable=self.study_var, values=names, state="readonly", font=FONT, width=46)
+        cb.grid(row=row, column=1, sticky="w", pady=(8, 2))
+        cb.bind("<<ComboboxSelected>>", self.refresh)
+        row += 1
+        tk.Label(f, textvariable=self.story_var, bg=LIGHT, fg="black", font=("Segoe UI", 10), wraplength=600, justify="left",
+                 padx=10, pady=8).grid(row=row, column=0, columnspan=3, sticky="ew", pady=(2, 6))
+        row += 1
+        label("Participant ID", row)
+        idrow = tk.Frame(f, bg=BG)
+        idrow.grid(row=row, column=1, sticky="w", pady=(8, 2))
+        tk.Entry(idrow, textvariable=self.pid_var, font=FONT, width=12).pack(side="left", padx=(8, 0))
+        self.button(idrow, "Next free ID", self.next_id).pack(side="left", padx=8)
+        self.pid_var.trace_add("write", self.refresh)
+        row += 1
+        tk.Label(f, textvariable=self.hint_var, bg=BG, fg=GREY, font=("Segoe UI", 10), wraplength=640, justify="left").grid(
+            row=row, column=0, columnspan=3, sticky="w")
+        row += 1
+        label("Controller", row)
+        opf = tk.Frame(f, bg=BG)
+        opf.grid(row=row, column=1, sticky="w", pady=(8, 2))
+        for text, val in (("PS5 DualSense", "dualsense"), ("Keyboard (no pad)", "keyboard")):
+            tk.Radiobutton(opf, text=text, variable=self.op_var, value=val, bg=BG, font=FONT, activebackground=BG).pack(side="left", padx=(0, 14))
+        row += 1
+        label("Options", row)
+        of = tk.Frame(f, bg=BG)
+        of.grid(row=row, column=1, sticky="w", pady=(8, 2))
+        tk.Label(of, text="scored trials per condition", bg=BG, font=FONT).pack(side="left")
+        tk.Spinbox(of, from_=1, to=5, textvariable=self.trials_var, width=3, font=FONT).pack(side="left", padx=(6, 16))
+        tk.Checkbutton(of, text="practice trial first", variable=self.practice_var, bg=BG, font=FONT, activebackground=BG).pack(side="left")
+        row += 1
+        tk.Checkbutton(f, text="Vibration pattern (steady, pulses, warning) instead of amplitude only. Use the same setting for every "
+                       "participant of a study.", variable=self.vib_var, bg=BG, font=("Segoe UI", 10), activebackground=BG,
+                       wraplength=640, justify="left").grid(row=row, column=1, columnspan=2, sticky="w")
+        row += 1
+        bf = tk.Frame(f, bg=BG)
+        bf.grid(row=row, column=0, columnspan=3, sticky="w", pady=(18, 4))
+        self.start_btn = self.button(bf, "Start session", self.start, primary=True)
+        self.start_btn.pack(side="left", padx=(0, 10))
+        self.button(bf, "Check the pad", self.check_pad).pack(side="left", padx=4)
+        self.button(bf, "Test run (no person)", self.test_run).pack(side="left", padx=4)
+        row += 1
+        bf2 = tk.Frame(f, bg=BG)
+        bf2.grid(row=row, column=0, columnspan=3, sticky="w", pady=4)
+        self.button(bf2, "Open results folder", lambda: open_path(self.results)).pack(side="left", padx=(0, 10))
+        self.button(bf2, "Analyze results", self.analyze).pack(side="left", padx=4)
+        row += 1
+        self.env_label = tk.Label(f, bg=BG, font=("Segoe UI", 10), anchor="w", justify="left", wraplength=700)
+        self.env_label.grid(row=row, column=0, columnspan=3, sticky="w", pady=(14, 0))
+        self.refresh_env()
+        f.columnconfigure(1, weight=1)
+        self.refresh()
+        return f
+
+    def refresh_env(self):
+        ok = all(self.env[m] for m in ("pybullet", "numpy", "matplotlib"))
+        miss = [m for m, v in self.env.items() if not v]
+        parts = [f"{m}: {'ok' if v else 'MISSING'}" for m, v in self.env.items()]
+        text = "Environment: " + "   ".join(parts)
+        if self.err:
+            text += f"\nCannot load the studies: {self.err}"
+        elif "pydualsense" in miss:
+            text += "\nWithout pydualsense only the keyboard works."
+        elif "cv2" in miss:
+            text += "\nWithout opencv-python the close-up view appears in PyBullet's own pane."
+        self.env_label.configure(text=text, fg=GREEN if ok and not self.err else RED)
+        if not ok or self.err:
+            self.start_btn.configure(state="disabled")
+
+    def study(self):
+        name = self.study_var.get()
+        return next(((s, st) for s, st in self.studies if st.title == name), (None, None))
+
+    def study_ids(self, key):
+        ids = []
+        if self.results.exists():
+            for d in self.results.iterdir():
+                m = re.fullmatch(r"P(\d+)", d.name)
+                if m and (d / key).exists():
+                    ids.append((int(m.group(1)), d.name))
+        return sorted(ids)
+
+    def next_id(self):
+        _, st = self.study()
+        if st:
+            ids = self.study_ids(st.key)
+            self.pid_var.set("P%02d" % ((ids[-1][0] if ids else 0) + 1))
+
+    def refresh(self, *_):
+        _, st = self.study()
+        if not st:
+            return
+        self.story_var.set(st.story)
+        pid = self.pid_var.get().strip()
+        done = ", ".join(n for _, n in self.study_ids(st.key)) or "none yet"
+        text = f"Already started for this study: {done}."
+        if re.fullmatch(r"[A-Za-z0-9_-]+", pid):
+            from study_common import condition_order, participant_index
+            order = condition_order(st.conditions, participant_index(pid))
+            text += f"\nCondition order for {pid} (experimenter only): " + "  ->  ".join(order)
+        self.hint_var.set(text + "\nGive participants consecutive IDs per study (P01, P02, ...): the number sets the order.")
+
+    def build_session(self):
+        f = tk.Frame(self.body, bg=BG)
+        top = tk.Frame(f, bg=BG)
+        top.pack(fill="x")
+        self.title_var, self.status_var = tk.StringVar(), tk.StringVar()
+        tk.Label(top, textvariable=self.title_var, bg=BG, fg=GREY, font=("Segoe UI", 10)).pack(side="left")
+        self.stop_btn = tk.Button(top, text="Stop session", command=self.stop, font=("Segoe UI", 10), relief="flat", bg="#F3DAD7",
+                                  fg=RED, cursor="hand2", padx=10, pady=3)
+        self.stop_btn.pack(side="right")
+        tk.Label(f, textvariable=self.status_var, bg=LIGHT, fg=DARK, font=FONT, anchor="w", padx=10, pady=6, wraplength=760,
+                 justify="left").pack(fill="x", pady=(6, 8))
+        self.prompt = tk.Frame(f, bg=BG)
+        self.prompt.pack(fill="both", expand=True)
+        bottom = tk.Frame(f, bg=BG)
+        bottom.pack(fill="x", side="bottom")
+        self.log_btn = tk.Button(bottom, text="Show log (experimenter only)", command=self.toggle_log, font=("Segoe UI", 9), relief="flat",
+                                 bg=BG, fg=GREY, cursor="hand2")
+        self.log_btn.pack(anchor="w")
+        self.logbox = ScrolledText(bottom, height=9, font=MONO, bg="white", state="normal")
+        self.log_shown = False
+        return f
+
+    def toggle_log(self, show=None):
+        self.log_shown = (not self.log_shown) if show is None else show
+        if self.log_shown:
+            self.logbox.pack(fill="x", pady=(4, 0))
+            self.log_btn.configure(text="Hide log")
+            self.logbox.see("end")
+        else:
+            self.logbox.pack_forget()
+            self.log_btn.configure(text="Show log (experimenter only)")
+
+    # ------------------------------------------------------------------------------------------ running a session
+    def start(self):
+        script, st = self.study()
+        pid = self.pid_var.get().strip()
+        if not st or not re.fullmatch(r"[A-Za-z0-9_-]+", pid):
+            messagebox.showwarning("Participant ID", "Type a participant ID such as P01 (letters, digits, - and _ only).")
+            return
+        sess = self.results / pid / st.key / "session.json"
+        if sess.exists() and "finished" in json.loads(sess.read_text()):
+            if not messagebox.askyesno("Already finished", f"{pid} has already completed {st.title}.\nRun it again? Finished "
+                                       "conditions are skipped, so nothing new is recorded unless you delete that folder."):
+                return
+        elif (self.results / pid / st.key / "questionnaire.csv").exists():
+            messagebox.showinfo("Resuming", f"{pid} started this study earlier. The conditions already rated are skipped.")
+        cmd = [sys.executable, "-u", str(HERE / f"{script}.py"), "--participant", pid, "--operator", self.op_var.get(),
+               "--trials", str(self.trials_var.get()), "--ui", "--out", str(self.results)]
+        if not self.practice_var.get():
+            cmd.append("--no-practice")
+        if self.vib_var.get():
+            cmd.append("--vib-pattern")
+        self.operator = self.op_var.get()
+        self.launch(cmd, f"{st.title}   |   participant {pid}", "Starting... (the simulation window opens in a moment)")
+
+    def test_run(self):
+        script, st = self.study()
+        if not st:
+            return
+        cmd = [sys.executable, "-u", str(HERE / f"{script}.py"), "--participant", "P99", "--dry-run", "--trials", "1",
+               "--no-practice", "--out", str(HERE / "_dryrun")]
+        self.operator = "scripted"
+        self.launch(cmd, f"Test run of {st.title}", "Test run: a scripted operator, no window, random answers. About a minute. "
+                    "Nothing is saved under results/.", show_log=True)
+
+    def launch(self, cmd, title, status, show_log=False):
+        if self.proc and self.proc.poll() is None:
+            return
+        env = dict(os.environ, PYTHONIOENCODING="utf-8")
+        self.proc = subprocess.Popen(cmd, cwd=str(HERE), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                     text=True, encoding="utf-8", errors="replace", env=env, creationflags=NO_WINDOW)
+        threading.Thread(target=self.pump, args=(self.proc,), daemon=True).start()
+        self.pending, self.stopping, self.mode = None, False, "test" if show_log else "session"
+        self.logbox.delete("1.0", "end")
+        self.log_lines.clear()
+        self.title_var.set(title)
+        self.status_var.set(status)
+        self.stop_btn.configure(state="normal")
+        self.toggle_log(show_log)
+        self.big("Please wait...", "")
+        self.show("session")
+
+    def pump(self, proc):
+        for line in proc.stdout:
+            self.q.put(line.rstrip("\r\n"))
+        self.q.put(None)
+
+    def poll(self):
+        try:
+            while True:
+                line = self.q.get_nowait()
+                if line is None:
+                    self.finished()
+                elif line.startswith(UI_TAG):
+                    self.handle(json.loads(line[len(UI_TAG):]))
+                else:
+                    self.log_lines.append(line)
+                    self.logbox.insert("end", line + "\n")
+                    self.logbox.see("end")
+        except queue.Empty:
+            pass
+        self.root.after(40, self.poll)
+
+    def reply(self, value=None, abort=False):
+        if self.proc and self.proc.poll() is None:
+            try:
+                msg = {"abort": True} if abort else {"id": self.pending, "value": value}
+                self.proc.stdin.write(json.dumps(msg) + "\n")
+                self.proc.stdin.flush()
+            except (BrokenPipeError, OSError):
+                pass
+        self.pending = None
+        if not abort:
+            self.big("Please wait...", "")
+
+    def stop(self):
+        if not (self.proc and self.proc.poll() is None):
+            return
+        if self.pending is not None:                                  # waiting at a prompt: a clean stop
+            self.stopping = True
+            self.reply(abort=True)
+            return
+        if messagebox.askyesno("Stop now?", "A trial is running. Better: press Circle on the pad (or close the PyBullet window) "
+                               "to end the trial, then stop here.\n\nStop immediately? The trial in progress is lost."):
+            self.stopping = True
+            self.proc.terminate()
+            if self.operator == "dualsense":
+                self.quiet_pad()
+
+    def quiet_pad(self):
+        code = (f"import sys; sys.path.insert(0, r'{BTELEOP / 'src'}'); from bteleop.config import HapticConfig; "
+                "from bteleop.devices.dualsense import DualSense; DualSense(HapticConfig(), wait_s=3).close()")
+        threading.Thread(target=lambda: subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=20,
+                                                       creationflags=NO_WINDOW), daemon=True).start()
+
+    def finished(self):
+        rc = self.proc.wait()
+        self.pending = None
+        self.front()
+        self.stop_btn.configure(state="disabled")
+        self.status_var.set("")
+        if self.stopping:
+            self.outcome = "stopped"
+            self.big("Session stopped", "What was already rated is saved. Start the same participant again to continue.", done=True)
+        elif rc == 0:
+            self.outcome = "ok"
+            if self.mode == "test":
+                self.big("Test run finished", "The whole flow ran without errors. (See the log below.)", done=True)
+            else:
+                self.big("Thank you!", f"The session is finished and saved in:\n{self.results}", done=True)
+        else:
+            self.outcome = "error"
+            self.toggle_log(True)
+            tail = "\n".join(list(self.log_lines)[-10:])
+            self.big("Something went wrong", "The session stopped with an error. Last lines of the log:\n\n" + tail, done=True, error=True)
+        if self.selftest:
+            self.root.after(300, self.root.destroy)
+
+    # ------------------------------------------------------------------------------------------ prompts
+    def clear_prompt(self):
+        self.root.unbind("<Return>")
+        for c in self.prompt.winfo_children():
+            c.destroy()
+        try:
+            self.root.unbind_all("<MouseWheel>")
+        except tk.TclError:
+            pass
+        self.current = None
+
+    def big(self, title, text, done=False, error=False):
+        self.clear_prompt()
+        tk.Label(self.prompt, text=title, font=H1, fg=RED if error else DARK, bg=BG).pack(pady=(30, 8))
+        tk.Label(self.prompt, text=text, font=FONT, bg=BG, wraplength=720, justify="center").pack(pady=6)
+        if done:
+            self.button(self.prompt, "Back to start", self.back, primary=True).pack(pady=20)
+
+    def front(self):
+        """Bring the launcher back (it is minimised while a trial runs, so that it does not cover the simulation)."""
+        if self.root.state() == "iconic":
+            self.root.deiconify()
+        self.root.lift()
+        self.root.attributes("-topmost", True)
+        self.root.after(400, lambda: self.root.attributes("-topmost", False))
+
+    def back(self):
+        self.show("setup")
+        self.refresh()
+
+    def handle(self, msg):
+        kind = msg["kind"]
+        if kind == "status":
+            self.status_var.set(msg["text"])
+            if "in progress" in msg["text"]:
+                self.big("Trial in progress", "Use the controller and the simulation window.\n\nCircle ends the trial, "
+                         "Options restarts it.")
+                self.root.iconify()
+            return
+        self.front()
+        self.pending, self.prompts = msg["id"], self.prompts + 1
+        {"info": self.show_info, "confirm": self.show_confirm, "form": self.show_form}[kind](msg)
+        if self.shots:
+            self.root.after(500, lambda: self.snap(f"{self.prompts:02d}_{kind}"))
+        if self.selftest:
+            self.root.after(900 if self.shots else 150, self.autopilot)
+
+    def show_info(self, msg):
+        self.clear_prompt()
+        tk.Label(self.prompt, text=msg["title"], font=H1, fg=DARK, bg=BG, wraplength=760, justify="left").pack(anchor="w", pady=(8, 8))
+        tk.Label(self.prompt, text=msg["text"], font=("Segoe UI", 12), bg=BG, wraplength=760, justify="left").pack(anchor="w", pady=4)
+        if msg.get("mono"):
+            tk.Label(self.prompt, text=msg["mono"], font=MONO, bg=LIGHT, justify="left", anchor="w", padx=12, pady=8).pack(anchor="w", pady=10)
+        go = lambda *_: self.reply(True)                              # noqa: E731
+        self.button(self.prompt, msg["button"], go, primary=True).pack(anchor="w", pady=18)
+        self.root.bind("<Return>", go)
+        self.current = dict(submit=go, fill=lambda: None)
+
+    def show_confirm(self, msg):
+        self.clear_prompt()
+        tk.Label(self.prompt, text="Consent", font=H1, fg=DARK, bg=BG).pack(anchor="w", pady=(8, 8))
+        tk.Label(self.prompt, text=msg["text"], font=("Segoe UI", 12), bg=BG, wraplength=760, justify="left").pack(anchor="w", pady=4)
+        row = tk.Frame(self.prompt, bg=BG)
+        row.pack(anchor="w", pady=20)
+        yes = lambda: self.reply(True)                                # noqa: E731
+        self.button(row, "Yes, agreed", yes, primary=True).pack(side="left", padx=(0, 12))
+        self.button(row, "No", lambda: self.reply(False)).pack(side="left")
+        self.current = dict(submit=yes, fill=lambda: None)
+
+    def show_form(self, msg):
+        self.clear_prompt()
+        tk.Label(self.prompt, text=msg["title"], font=("Segoe UI", 16, "bold"), fg=DARK, bg=BG).pack(anchor="w", pady=(0, 6))
+        foot = tk.Frame(self.prompt, bg=BG)
+        foot.pack(side="bottom", fill="x", pady=(8, 0))
+        outer = tk.Frame(self.prompt, bg=BG)
+        outer.pack(fill="both", expand=True)
+        canvas = tk.Canvas(outer, bg=BG, highlightthickness=0)
+        sb = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
+        inner = tk.Frame(canvas, bg=BG)
+        win = canvas.create_window((0, 0), window=inner, anchor="nw")
+        inner.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(win, width=e.width))
+        canvas.configure(yscrollcommand=sb.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        self.root.bind_all("<MouseWheel>", lambda e: canvas.yview_scroll(int(-e.delta / 120), "units"))
+        items, vars_ = msg["items"], {}
+        submit = self.button(foot, "Submit", lambda: collect(), primary=True)
+        submit.pack(side="left")
+        left = tk.Label(foot, bg=BG, fg=GREY, font=("Segoe UI", 10))
+        left.pack(side="left", padx=12)
+
+        def remaining():
+            return [it for it in items if it["kind"] != "text" and not vars_[it["key"]].get()]
+
+        def update(*_):
+            n = len(remaining())
+            submit.configure(state="normal" if n == 0 else "disabled")
+            left.configure(text="" if n == 0 else f"{n} question{'s' if n != 1 else ''} still to answer")
+
+        def collect():
+            if remaining():
+                return
+            self.reply({it["key"]: (vars_[it["key"]].get() if it["kind"] != "text" else vars_[it["key"]].get().strip()) for it in items})
+
+        for it in items:
+            card = tk.Frame(inner, bg=LIGHT, padx=12, pady=8)
+            card.pack(fill="x", pady=3, padx=(0, 8))
+            tk.Label(card, text=it["label"], font=FONT, bg=LIGHT, wraplength=690, justify="left").pack(anchor="w")
+            if it["kind"] == "scale":
+                v = tk.IntVar(value=0)
+                row = tk.Frame(card, bg=LIGHT)
+                row.pack(anchor="w", pady=(6, 0))
+                for n in range(it["lo"], it["hi"] + 1):
+                    tk.Radiobutton(row, text=str(n), variable=v, value=n, indicatoron=0, width=5, font=FONT_B, bg="white", fg=DARK,
+                                   selectcolor=MID, activebackground=MID, relief="solid", bd=1, pady=5).pack(side="left", padx=2)
+            elif it["kind"] == "choice":
+                v = tk.StringVar(value="")
+                row = tk.Frame(card, bg=LIGHT)
+                row.pack(anchor="w", pady=(6, 0))
+                for c in it["choices"]:
+                    tk.Radiobutton(row, text=c, variable=v, value=c, indicatoron=0, width=9, font=FONT_B, bg="white", fg=DARK,
+                                   selectcolor=MID, activebackground=MID, relief="solid", bd=1, pady=5).pack(side="left", padx=2)
+            else:
+                v = tk.StringVar()
+                tk.Entry(card, textvariable=v, font=FONT, width=70).pack(anchor="w", pady=(6, 0))
+            vars_[it["key"]] = v
+            v.trace_add("write", update)
+        update()
+
+        def fill():
+            for k, it in enumerate(items):
+                if it["kind"] == "scale":
+                    vars_[it["key"]].set(min(it["hi"], it["lo"] + 2 + k % 3))
+                elif it["kind"] == "choice":
+                    vars_[it["key"]].set(it["choices"][0])
+                else:
+                    vars_[it["key"]].set("selftest")
+        self.current = dict(submit=collect, fill=fill)
+
+    # ------------------------------------------------------------------------------------------ helpers
+    def autopilot(self):
+        if self.current:
+            self.current["fill"]()
+            self.current["submit"]()
+
+    def snap(self, name):
+        try:
+            from PIL import ImageGrab
+            self.root.attributes("-topmost", True)                     # the grab is a screen region: bring the window in front
+            self.root.lift()
+            self.root.update()
+            x, y, w, h = self.root.winfo_rootx(), self.root.winfo_rooty(), self.root.winfo_width(), self.root.winfo_height()
+            Path(self.shots).mkdir(parents=True, exist_ok=True)
+            full = ImageGrab.grab()                                    # Windows display scaling: grab pixels are physical,
+            k = full.width / self.root.winfo_screenwidth()             # Tk's are logical, so calibrate the crop
+            full.crop((int(x * k), int(y * k), int((x + w) * k), int((y + h) * k))).save(Path(self.shots) / f"{name}.png")
+            self.root.attributes("-topmost", False)
+        except Exception as e:                                         # a screenshot is a dev aid, never fatal
+            print("snapshot failed:", e)
+
+    def check_pad(self):
+        tool = BTELEOP / "tools" / "test_dualsense.py"
+        subprocess.Popen([sys.executable, str(tool)], cwd=str(tool.parent), creationflags=NEW_CONSOLE)
+        messagebox.showinfo("Pad check", "A console window opened. Follow its prompts (move the sticks, pull R2; Circle skips a step). "
+                            "Step 5 plays the vibration pattern whatever the checkbox says.")
+
+    def analyze(self):
+        out = HERE / "analysis"
+        r = subprocess.run([sys.executable, str(HERE / "analyze.py"), "--results", str(self.results), "--out", str(out)],
+                           capture_output=True, text=True, creationflags=NO_WINDOW)
+        if r.returncode:
+            messagebox.showwarning("Analysis", (r.stdout + r.stderr).strip()[-600:] or "No results to analyze yet.")
+        else:
+            open_path(out)
+
+    def close(self):
+        if self.proc and self.proc.poll() is None:
+            if not messagebox.askyesno("Quit", "A session is running. Stop it and quit?"):
+                return
+            self.stopping = True
+            if self.pending is not None:
+                self.reply(abort=True)
+                try:
+                    self.proc.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    self.proc.terminate()
+            else:
+                self.proc.terminate()
+                if self.operator == "dualsense":
+                    self.quiet_pad()
+        self.root.destroy()
+
+    def selftest_run(self):
+        """A scripted operator, no windows: the launcher answers its own prompts and checks the saved files."""
+        script, st = self.studies[2]
+        self.study_var.set(st.title)
+        self.pid_var.set("P91")
+        if self.shots:
+            self.refresh()
+            self.snap("00_setup")
+        cmd = [sys.executable, "-u", str(HERE / f"{script}.py"), "--participant", "P91", "--operator", "scripted", "--headless",
+               "--trials", "1", "--no-practice", "--ui", "--out", str(self.results)]
+        self.operator = "scripted"
+        self.launch(cmd, "selftest", "selftest")
+        self.root.after(300000, lambda: (setattr(self, "outcome", "timeout"), self.root.destroy()))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--results", default=str(HERE / "results"), help="results root (default user-studies/results)")
+    ap.add_argument("--selftest", action="store_true", help="drive the launcher automatically with a scripted operator and exit")
+    ap.add_argument("--shots", default=None, help="with --selftest: save a screenshot of every prompt in this folder")
+    a = ap.parse_args()
+    results = tempfile.mkdtemp(prefix="study_ui_selftest_") if a.selftest else a.results
+    root = tk.Tk()
+    app = App(root, results, selftest=a.selftest, shots=a.shots)
+    if a.selftest:
+        root.after(200, app.selftest_run)
+    root.mainloop()
+    if a.selftest:
+        d = Path(results) / "P91" / "s3"
+        sess = json.loads((d / "session.json").read_text()) if (d / "session.json").exists() else {}
+        rows = (d / "questionnaire.csv").read_text().strip().splitlines() if (d / "questionnaire.csv").exists() else []
+        checks = {"session finished": app.outcome == "ok", "all conditions rated": len(rows) == 4, "final answers saved": "final" in sess,
+                  "background saved": (Path(results) / "P91" / "participant.json").exists(), "prompts answered": app.prompts >= 8}
+        for k, v in checks.items():
+            print(("ok   " if v else "FAIL ") + k)
+        print(f"results in {results}")
+        sys.exit(0 if all(checks.values()) else 1)
+
+
+if __name__ == "__main__":
+    main()

@@ -5,7 +5,7 @@ One session = one participant doing one study:
   2. the task story and the controls are shown
   3. for every condition, in a participant-specific counterbalanced order (Williams design):
        1 practice trial, then --trials scored trials, then a short questionnaire (1-7 scales)
-  4. final questions: which condition they would pick for a real job, free comments
+  4. final questions: which condition they would choose for a real job, free comments
 
 The participant sees only "Condition 1, 2, 3 ..."; the mapping to methods (baseline, A, B, C, X, ...) is
 in session.json. Every trial is logged at 240 Hz and scored on the TRUE contact force (bteleop.experiment.metrics).
@@ -17,6 +17,8 @@ Output (never committed): user-studies/results/<participant>/<study>/
 
 Run from anywhere:   python study1_panel_inspection.py --participant P01
 No pad:              add --operator keyboard           Test the whole flow with no person: add --dry-run
+With the launcher:   python study_ui.py (or launch_studies.bat) starts these scripts with --ui, so that every question
+                     is asked on screen instead of in the terminal (see study_ui.py).
 """
 import argparse
 import csv
@@ -44,12 +46,13 @@ except ImportError as e:                                              # pragma: 
                      "(see src/bteleop/README.md, 'Install').") from e
 
 RESULTS = HERE / "results"
+UI_TAG = "@@UI "                                                      # prefix of the lines study_ui.py understands
 
-CONTROLS = """  Left stick   : slide the probe along the surface
-  Right stick  : lower / raise the probe (use it to approach the surface)
-  R2 trigger   : press INTO the surface (the further you pull, the harder you push)
-  Triangle     : change the close-up camera view
-  Options      : start the trial again          Circle : finish the trial"""
+CONTROLS = """Left stick   : slide the probe along the surface
+Right stick  : lower / raise the probe (use it to approach the surface)
+R2 trigger   : press INTO the surface (the further you pull, the harder you push)
+Triangle     : change the close-up camera view
+Options      : start the trial again          Circle : finish the trial"""
 
 # 1-7 ratings after every condition. (key, text, only asked when the condition renders haptic cues)
 ITEMS = [
@@ -98,19 +101,106 @@ def participant_index(pid):
     return int(digits) - 1 if digits else sum(map(ord, pid))
 
 
-def ask(prompt, lo, hi, rng=None):
-    if rng:
-        return rng.randint(lo, hi)
-    while True:
-        s = input(f"  {prompt} [{lo}-{hi}]: ").strip()
-        if s.isdigit() and lo <= int(s) <= hi:
-            return int(s)
-        print(f"    please type a whole number from {lo} to {hi}")
+# ---------------------------------------------------------------------------------------------------- how questions are asked
+# A form item is a dict: key, label, kind = "scale" (whole number lo..hi) | "choice" (one of choices) | "text" (free, optional).
+def scale(key, label, lo, hi):
+    return dict(key=key, label=label, kind="scale", lo=lo, hi=hi)
 
 
-def pause(msg, auto):
-    if not auto:
-        input(msg)
+class ConsoleIO:
+    """Questions in the terminal (the default)."""
+
+    def status(self, text):
+        print(f"\n{text}")
+
+    def info(self, title, text, button="Continue", mono=""):
+        print(f"\n--- {title} ---\n{text}" + (f"\n\n{mono}" if mono else "") + "\n")
+        input(f"  [{button}] press Enter... ")
+
+    def confirm(self, text):
+        return input(f"  {text} [y/n]: ").strip().lower() == "y"
+
+    def form(self, title, items):
+        print(f"\n--- {title} ---")
+        out = {}
+        for it in items:
+            if it["kind"] == "scale":
+                while True:
+                    s = input(f"  {it['label']} [{it['lo']}-{it['hi']}]: ").strip()
+                    if s.isdigit() and it["lo"] <= int(s) <= it["hi"]:
+                        out[it["key"]] = int(s)
+                        break
+                    print(f"    please type a whole number from {it['lo']} to {it['hi']}")
+            elif it["kind"] == "choice":
+                s = input(f"  {it['label']} [{'/'.join(it['choices'])}]: ").strip().lower()
+                out[it["key"]] = s if s in it["choices"] else it["choices"][0]
+            else:
+                out[it["key"]] = input(f"  {it['label']} (Enter to skip): ").strip()
+        return out
+
+
+class AutoIO:
+    """No person: consent given, random ratings (a seeded generator), no waiting. Used by --dry-run."""
+
+    def __init__(self, rng):
+        self.rng = rng
+
+    def status(self, text):
+        pass
+
+    def info(self, title, text, button="Continue", mono=""):
+        pass
+
+    def confirm(self, text):
+        return True
+
+    def form(self, title, items):
+        out = {}
+        for it in items:
+            out[it["key"]] = (self.rng.randint(it["lo"], it["hi"]) if it["kind"] == "scale"
+                              else it["choices"][0] if it["kind"] == "choice" else "")
+        return out
+
+
+class JsonIO:
+    """Questions on screen: each request is one line `@@UI {json}` on stdout, the launcher (study_ui.py) shows it and
+    answers with one JSON line on stdin. {"abort": true} (or a closed stdin) stops the session cleanly so that the pad
+    is released. Everything else the script prints is shown in the launcher's log."""
+
+    def __init__(self):
+        self.n = 0
+
+    def _send(self, kind, **payload):
+        self.n += 1
+        print(UI_TAG + json.dumps(dict(id=self.n, kind=kind, **payload)), flush=True)
+        return self.n
+
+    def _ask(self, kind, **payload):
+        n = self._send(kind, **payload)
+        while True:
+            line = sys.stdin.readline()
+            if not line:
+                raise SystemExit("[study] launcher closed: session stopped")
+            try:
+                reply = json.loads(line)
+            except ValueError:
+                continue
+            if reply.get("abort"):
+                raise SystemExit("[study] stopped by the experimenter")
+            if reply.get("id") == n:
+                return reply.get("value")
+
+    def status(self, text):
+        self._send("status", text=text)
+
+    def info(self, title, text, button="Continue", mono=""):
+        self._ask("info", title=title, text=text, button=button, mono=mono)
+
+    def confirm(self, text):
+        return bool(self._ask("confirm", text=text))
+
+    def form(self, title, items):
+        return self._ask("form", title=title, items=items)
 
 
 def git_rev():
@@ -149,7 +239,7 @@ def trial_cfg(study, practice, args):
     cfg.task.timeout_s = args.timeout or max(40.0, 20.0 + L / 0.02)
     if practice:
         cfg.task.timeout_s = max(cfg.task.timeout_s, 60.0)
-    if args.dry_run:
+    if args.operator == "scripted":                                   # no person: the scripted operator's own pace
         cfg.task.timeout_s = 15.0 + L / 0.025
     return cfg
 
@@ -162,7 +252,7 @@ def run_one(study, args, outdir, device, name, block, label, practice, seed):
         dev.haptics_on = METHODS[name][1]
     resets = 0
     while True:
-        rows, info = run_trial(cfg, name, dev, gui=not args.dry_run, hud=False, view="all", inset="window")
+        rows, info = run_trial(cfg, name, dev, gui=not args.headless, hud=False, view="all", inset="window")
         if rows is not None:
             break
         resets += 1
@@ -189,31 +279,30 @@ def run_one(study, args, outdir, device, name, block, label, practice, seed):
     return m
 
 
-def background(pdir, auto, rng):
+def background(pdir, io):
     path = pdir / "participant.json"
     if path.exists():
         return
-    print("\n--- Participant information (stored under the participant ID only, no names) ---")
-    if auto:
-        info = dict(consent=True, gamepad=rng.randint(1, 5), robots=rng.randint(1, 5), hand="right")
-    else:
-        if input("  Has the participant read the information sheet and agreed to take part? [y/n]: ").strip().lower() != "y":
-            raise SystemExit("[study] no consent: session not started")
-        info = dict(consent=True,
-                    gamepad=ask("Experience with game controllers (1 = none, 5 = daily)", 1, 5),
-                    robots=ask("Experience with robots, haptics or teleoperation (1 = none, 5 = expert)", 1, 5),
-                    hand=input("  Dominant hand [left/right]: ").strip().lower() or "right")
-    info["date"] = time.strftime("%Y-%m-%d %H:%M")
+    if not io.confirm("Has the participant read the information sheet and agreed to take part? "
+                      "(Answers are stored under the participant ID only, no names.)"):
+        raise SystemExit("[study] no consent: session not started")
+    ans = io.form("About you", [
+        scale("gamepad", "Experience with game controllers (1 = none, 5 = daily)", 1, 5),
+        scale("robots", "Experience with robots, haptics or teleoperation (1 = none, 5 = expert)", 1, 5),
+        dict(key="hand", label="Dominant hand", kind="choice", choices=["right", "left"])])
+    info = dict(consent=True, **ans, date=time.strftime("%Y-%m-%d %H:%M"))
     path.write_text(json.dumps(info, indent=1))
 
 
-def questionnaire(study, args, outdir, name, block, rng):
+def questionnaire(study, args, outdir, name, block, io):
     haptic = METHODS[name][1]
-    print(f"\n--- Condition {block}: please rate this condition ---")
+    items = [scale(k, text, 1, 7) for k, text, haptic_only in ITEMS if haptic or not haptic_only]
+    items.append(dict(key="comment", label="Anything you noticed about this condition?", kind="text"))
+    ans = io.form(f"Condition {block}: please rate this condition", items)
     row = dict(participant=args.participant, study=study.key, block=block, condition=name)
-    for key, text, haptic_only in ITEMS:
-        row[key] = "" if (haptic_only and not haptic) else ask(text, 1, 7, rng)
-    row["comment"] = "" if args.dry_run else input("  Anything you noticed about this condition? (Enter to skip): ").strip()
+    for k, _, haptic_only in ITEMS:
+        row[k] = ans.get(k, "") if (haptic or not haptic_only) else ""
+    row["comment"] = ans.get("comment", "")
     append_csv(outdir / "questionnaire.csv", row)
 
 
@@ -229,12 +318,14 @@ def run_study(study):
     ap.add_argument("--timeout", type=float, default=None, help="trial time limit [s] (default: from the path length)")
     ap.add_argument("--dry-run", action="store_true",
                     help="no person, no window: scripted operator and random questionnaire answers (tests the flow)")
+    ap.add_argument("--headless", action="store_true", help="no PyBullet window (only useful with --operator scripted)")
+    ap.add_argument("--ui", action="store_true", help="ask every question on screen through study_ui.py (set by the launcher)")
     ap.add_argument("--out", default=str(RESULTS), help="results root (default user-studies/results)")
     args = ap.parse_args()
     if args.dry_run:
-        args.operator = "scripted"
-    auto = args.dry_run
-    rng = random.Random(participant_index(args.participant)) if auto else None
+        args.operator, args.headless = "scripted", True
+    io = (AutoIO(random.Random(participant_index(args.participant))) if args.dry_run
+          else JsonIO() if args.ui else ConsoleIO())
 
     outdir = Path(args.out) / args.participant / study.key
     outdir.mkdir(parents=True, exist_ok=True)
@@ -248,47 +339,51 @@ def run_study(study):
     print(f"order: {' -> '.join(order)}   (experimenter only; the participant sees Condition 1..{len(order)})")
     if done:
         print(f"already finished in an earlier session: {sorted(done)} (skipped)")
-    background(outdir.parent, auto, rng)
-    (outdir / "session.json").write_text(json.dumps(dict(
-        study=study.key, title=study.title, participant=args.participant, order=order, surface=study.surface,
-        operator=args.operator, trials=args.trials, practice=not args.no_practice, vib_pattern=args.vib_pattern,
-        git=git_rev(),
-        started=time.strftime("%Y-%m-%d %H:%M:%S"), tests=study.tests,
-        methods={n: DESCRIPTION[n] for n in order}), indent=1))
-
-    print(f"\n{study.story}\n\nYOUR TASK: {study.task}\n\nCONTROLS:\n{CONTROLS}\n")
-    pause("Press Enter when the participant is ready to begin... ", auto)
-
-    device = None if auto else make_device(args, Config(), 0)
+    device = None if args.operator == "scripted" else make_device(args, Config(), 0)   # fail early if the pad is missing
     try:
+        background(outdir.parent, io)
+        (outdir / "session.json").write_text(json.dumps(dict(
+            study=study.key, title=study.title, participant=args.participant, order=order, surface=study.surface,
+            operator=args.operator, trials=args.trials, practice=not args.no_practice, vib_pattern=args.vib_pattern,
+            git=git_rev(),
+            started=time.strftime("%Y-%m-%d %H:%M:%S"), tests=study.tests,
+            methods={n: DESCRIPTION[n] for n in order}), indent=1))
+
+        io.info(study.title, f"{study.story}\n\nYOUR TASK: {study.task}", button="Ready", mono="CONTROLS\n" + CONTROLS)
         for b, name in enumerate(order, 1):
             if name in done:
                 continue
-            print(f"\n========== Condition {b} of {len(order)} ==========")
+            head = f"Condition {b} of {len(order)}"
             if not args.no_practice:
-                pause("Practice trial: take your time and try the surface. Press Enter to start... ", auto)
+                io.info(f"{head}: practice", "Take your time and try the surface. This trial is not scored.",
+                        button="Start practice trial")
+                io.status(f"{head}, practice trial in progress. Circle on the pad ends the trial, Options restarts it.")
                 run_one(study, args, outdir, device, name, b, "practice", True, seed=100 * b)
             for t in range(1, args.trials + 1):
-                pause(f"Trial {t} of {args.trials}: press Enter to start... ", auto)
+                io.info(f"{head}: trial {t} of {args.trials}", "Follow the yellow line to its end, in contact, "
+                        "without pressing hard.", button="Start trial")
+                io.status(f"{head}, trial {t} of {args.trials} in progress. Circle on the pad ends the trial, "
+                          "Options restarts it.")
                 run_one(study, args, outdir, device, name, b, f"t{t}", False, seed=100 * b + t)
-            questionnaire(study, args, outdir, name, b, rng)
+            io.status(f"{head}: questionnaire")
+            questionnaire(study, args, outdir, name, b, io)
             if b < len(order):
-                pause("Short break. Press Enter for the next condition... ", auto)
+                io.info("Short break", "Well done. Take a moment before the next condition.", button="Next condition")
+
+        n = len(order)
+        ans = io.form("Final questions", [
+            scale("pick", f"Which condition would you choose for a real job? (Condition number, 1-{n})", 1, n),
+            scale("comfort", f"Which condition was the most comfortable? (Condition number, 1-{n})", 1, n),
+            dict(key="comments", label="Any other comments, problems or suggestions", kind="text")])
     finally:
         if device is not None:
             device.close()
 
-    print("\n--- Final questions ---")
-    if auto:
-        final = dict(pick=rng.randint(1, len(order)), comfort=rng.randint(1, len(order)), comments="dry run")
-    else:
-        final = {key: ask(f"{q}? (Condition number)", 1, len(order))
-                 for key, q in (("pick", "Which condition would you choose for a real job"),
-                                ("comfort", "Which condition was the most comfortable"))}
-        final["comments"] = input("  Any other comments, problems or suggestions: ").strip()
+    final = dict(pick=ans["pick"], comfort=ans["comfort"], comments=ans["comments"] or ("dry run" if args.dry_run else ""))
     final["pick_method"] = order[final["pick"] - 1]
     final["comfort_method"] = order[final["comfort"] - 1]
     meta = json.loads((outdir / "session.json").read_text())
     meta.update(final=final, finished=time.strftime("%Y-%m-%d %H:%M:%S"))
     (outdir / "session.json").write_text(json.dumps(meta, indent=1))
+    io.status("Thank you!")
     print(f"\nThank you. Everything was saved in {outdir}")
