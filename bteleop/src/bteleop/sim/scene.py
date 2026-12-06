@@ -11,6 +11,7 @@ import numpy as np
 import pybullet as p
 import pybullet_data
 
+from .decor import decorate
 from .surfaces import SURFACES
 
 ARM = list(range(7))
@@ -67,6 +68,7 @@ class Scene:
         self.surface = self.surf.build(c)
         p.changeDynamics(self.surface, -1, lateralFriction=s.friction, contactStiffness=s.surface_stiffness,
                          contactDamping=2 * np.sqrt(s.surface_stiffness * 0.05), **c)
+        self.decor_ids = decorate(self.surf, c) if s.scenery else []          # visual only: no collision shapes
 
     def _build_probe(self):
         s, c = self.cfg.sim, dict(physicsClientId=self.cid)

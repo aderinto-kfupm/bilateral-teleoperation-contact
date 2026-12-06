@@ -19,6 +19,7 @@ class SimConfig:
     surface_stiffness: float = 1.0e4  # per body; probe and surface springs in series -> Ke = 5000 N/m
     friction: float = 0.3             # Coulomb coefficient between probe and surface
     surface: str = "plate"            # plate | slope | cylinder | dome | wall  (sim/surfaces.py)
+    scenery: bool = True              # visual-only scenery and START/FINISH markers (sim/decor.py); no effect on any result
     q_home: tuple = (0.0, -0.5, 0.0, -2.4, 0.0, 1.9, 0.785)
 
 
