@@ -46,7 +46,7 @@ def main():
                     help="gamepad = generic XInput pad (Xbox, 8BitDo): rumble but no trigger resistance, for testing")
     ap.add_argument("--gui", action="store_true")
     ap.add_argument("--hud", action="store_true", help="text readout in the GUI (practice only)")
-    ap.add_argument("--view", default="all", choices=["all", "side", "front", "top", "behind"],
+    ap.add_argument("--view", default="all", choices=["all", "side", "wide", "top", "behind"],
                     help="close-up next to the overview; all = 2x2 grid (Triangle / V cycles)")
     ap.add_argument("--inset", default="window", choices=["window", "panel", "off"],
                     help="close-up: own resizable window at the top right (opencv-python), PyBullet's pane, or off")

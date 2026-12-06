@@ -15,24 +15,25 @@ from ..estimation.force_observer import MomentumObserver
 from ..sim.scene import Scene, _quat
 from .scenarios import METHODS
 
-VIEWS = ["side", "front", "top", "behind"]
+VIEWS = ["side", "wide", "top", "behind"]
 MODES = ["all"] + VIEWS + [None]          # "all" = 2x2 grid; Triangle / V cycles
 
 
 class Overlay:
-    """GUI aids. Main window: overview (mouse to rotate/zoom). Close-up: cameras that follow the probe in the
-    surface's own frame (n = normal, e1/e2 = stick axes), in a resizable window at the top right (inset="window",
-    needs opencv-python) or PyBullet's fixed-size preview pane (inset="panel").
-      side   : across the path, level with the surface -> the gap under the probe
-      front  : from ahead along the stick's right axis, level with the surface -> gap + sideways drift
-      top    : from above at 55 deg (straight down is blocked by the hand) -> position on the yellow path
-      behind : from behind, looking along the stick's right axis
+    """GUI aids. Main window: overview (mouse to rotate/zoom). Close-up: cameras that follow the probe, in a resizable
+    window at the top right (inset="window", needs opencv-python) or PyBullet's fixed-size preview pane (inset="panel").
+    Every tile is built on the STICK frame (a = stick right, b = stick up, n = surface normal): in all of them, stick right
+    moves the probe to the right of the tile and stick up moves it forward / up the tile.
+      side   : level with the surface, looking along b -> the gap under the probe
+      wide   : behind and above, farther away -> the probe on the surface, like the main window but following it
+      top    : steeply from above and behind (straight down is blocked by the hand) -> position on the yellow path
+      behind : just behind the probe, looking along b -> first-person view of the way ahead
     Also: the path as a thin yellow strip (a visual body, so the cameras see it), red force arrow, green operator
     and blue robot markers, optional text."""
 
     INSET_PX = (640, 480)
     INSET_EVERY = 20                  # render the close-up every 20 steps (12 Hz)
-    WIN = "close-up (Triangle: all / side / front / top / behind / off)"
+    WIN = "close-up (Triangle: all / side / wide / top / behind / off)"
 
     def __init__(self, scene, name, hud=False, view="all", inset="window"):
         import pybullet as p
@@ -46,6 +47,7 @@ class Overlay:
         p.resetDebugVisualizerCamera(d, yaw, pitch, tgt, **c)
         self.cam_target = S.path[0].copy()
         self.cam_n = S.n0.copy()
+        self.frame = (S.e1, S.e2)                 # stick right / up in world axes; run_trial passes the live screen-aligned pair
         self.cv2 = None
         if inset == "window":
             try:
@@ -116,27 +118,36 @@ class Overlay:
             self.cv2.waitKey(1)
 
     def _frame(self):
-        """Camera frame at the probe: n (smoothed normal), a = stick-right axis and b = stick-up axis, both
+        """Camera frame at the probe: n (smoothed normal), a = stick-right axis and b = stick-up axis (b = n x a), both
         projected on the tangent plane."""
         n = self.cam_n / np.linalg.norm(self.cam_n)
-        a = self.S.e1 - (self.S.e1 @ n) * n
+        a = self.frame[0] - (self.frame[0] @ n) * n
         a /= np.linalg.norm(a)
         return n, a, np.cross(n, a)
 
-    def _render(self, name, w, h):
-        p, (n, a, b) = self.p, self._frame()
+    def _eye_up(self, name):
+        """Camera position and 'up' hint of a tile; every tile looks along +b with up = n, so its screen right is a."""
+        n, a, b = self._frame()
         tgt = self.cam_target
-        eye, up = {"side": (tgt - 0.05 * b, n), "front": (tgt + 0.05 * a, n),
-                   "behind": (tgt - 0.06 * a + 0.003 * n, n),
-                   "top": (tgt + 0.10 * (np.sin(np.radians(55)) * n - np.cos(np.radians(55)) * b), a)}[name]
+        s, c = np.sin(np.radians(60)), np.cos(np.radians(60))
+        return {"side": (tgt - 0.05 * b, n), "behind": (tgt - 0.06 * b + 0.003 * n, n),
+                "wide": (tgt - 0.16 * b + 0.10 * n, n), "top": (tgt + 0.10 * (s * n - c * b), n)}[name]
+
+    def _render(self, name, w, h):
+        p = self.p
+        tgt = self.cam_target
+        eye, up = self._eye_up(name)
         view = p.computeViewMatrix(eye.tolist(), tgt.tolist(), up.tolist())
         proj = p.computeProjectionMatrixFOV(50, w / h, 0.005, 3.0)
         img = p.getCameraImage(w, h, view, proj, renderer=p.ER_BULLET_HARDWARE_OPENGL,
                                flags=p.ER_NO_SEGMENTATION_MASK, physicsClientId=self.s.cid)[2]
         return np.reshape(np.asarray(img, np.uint8), (h, w, 4))[:, :, :3]
 
-    def follow(self, tip):
-        """Advance the close-up: aim it at the surface just below the probe, render it every INSET_EVERY steps."""
+    def follow(self, tip, frame=None):
+        """Advance the close-up: aim it at the surface just below the probe, render it every INSET_EVERY steps.
+        frame = (stick right, stick up) in world axes; the tiles are built on it (default: the scene axes e1, e2)."""
+        if frame is not None:
+            self.frame = frame
         self.k += 1
         c, n = self.S.closest(tip)
         self.cam_target += 0.05 * (c + n * 0.001 - self.cam_target)   # eye level = just above the surface
@@ -308,7 +319,7 @@ def run_trial(cfg, name, device, gui=False, hud=False, force_source="estimated",
             if overlay:
                 if u.view:
                     overlay.next_view()
-                overlay.follow(tip)
+                overlay.follow(tip, stick if (human and cfg.haptic.screen_stick) else None)
                 if len(rows) % 6 == 0:
                     overlay.update(tip, f_true, out, phase)
             if gui:
