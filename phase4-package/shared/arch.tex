@@ -1,0 +1,34 @@
+% Block diagram of the teleoperation loop (shared by paper, report and slides).
+% Needs: \usetikzlibrary{arrows.meta,positioning}; colours KFgreen, KFdark, KFlight.
+\begin{tikzpicture}[
+  blk/.style={draw=KFdark, fill=KFlight, rounded corners=2pt, minimum height=9.5mm, minimum width=25mm,
+              align=center, font=\footnotesize, line width=0.5pt, inner sep=2pt},
+  hw/.style={blk, fill=KFgreen, text=white, draw=KFdark},
+  ext/.style={blk, fill=white, dashed},
+  arr/.style={-{Stealth[length=2mm]}, line width=0.6pt, draw=KFdark},
+  lab/.style={font=\scriptsize, text=KFdark, inner sep=1pt}]
+  % operator side
+  \node[blk] (cue) at (0,0) {cue map\\$a_{\mathrm{vib}},a_{\mathrm{trig}}$};
+  \node[blk] (vf) at (5.4,0) {virtual force\\$f_h=K_h(p_h-p_c)+D_h\dot{\tilde p}$};
+  % controller row
+  \node[hw] (pad) at (0,-1.9) {DualSense\\sticks, R2};
+  \node[blk] (ref) at (3.6,-1.9) {reference\\$p_h$};
+  \node[blk] (sat) at (7.2,-1.9) {saturation\\$p_d$};
+  \node[blk] (adm) at (10.8,-1.9) {admittance\\$p_c$};
+  % robot side
+  \node[ext] (ext) at (3.6,-3.8) {$\hat n$, force tracking,\\guidance (extension)};
+  \node[blk] (obs) at (7.2,-3.8) {momentum observer\\$f_e$ from $\tau$};
+  \node[blk] (rob) at (10.8,-3.8) {IK + Franka\\+ surface (PyBullet)};
+  \draw[arr] (pad) -- (ref);
+  \draw[arr] (ref) -- (sat);
+  \draw[arr] (sat) -- (adm);
+  \draw[arr] (adm) -- node[lab, right] {$q_{\mathrm{cmd}}$} (rob);
+  \draw[arr] (rob) -- node[lab, below=1pt] {$\tau_m$} (obs);
+  \draw[arr] (obs) -- node[lab, right] {$f_n$} (sat);
+  \draw[arr] (obs.north east) -- node[lab, right, pos=0.55] {$f_e$} (adm.south west);
+  \draw[arr] (ext) -- (sat);
+  \draw[arr] (ref.north) -- ++(0,0.55) -| ([xshift=-8mm]vf.south);
+  \draw[arr] (adm.north) |- (vf.east);
+  \draw[arr] (vf) -- (cue);
+  \draw[arr] (cue) -- (pad);
+\end{tikzpicture}

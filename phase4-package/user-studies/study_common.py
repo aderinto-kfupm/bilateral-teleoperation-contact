@@ -1,0 +1,294 @@
+"""Shared machinery for the four user-study scripts (study1_... to study4_...).
+
+One session = one participant doing one study:
+  1. consent + short background questions (asked once per participant, saved in participant.json)
+  2. the task story and the controls are shown
+  3. for every condition, in a participant-specific counterbalanced order (Williams design):
+       1 practice trial, then --trials scored trials, then a short questionnaire (1-7 scales)
+  4. final questions: which condition they would pick for a real job, free comments
+
+The participant sees only "Condition 1, 2, 3 ..."; the mapping to methods (baseline, A, B, C, X, ...) is
+in session.json. Every trial is logged at 240 Hz and scored on the TRUE contact force (bteleop.experiment.metrics).
+
+Output (never committed): user-studies/results/<participant>/<study>/
+    participant.json   background answers          trials.csv          one row of metrics per trial
+    questionnaire.csv  1-7 ratings per condition   <surface>_<method>_<trial>.csv/.png  full trace + dashboard
+    session.json       order, settings, git revision, final answers
+
+Run from anywhere:   python study1_panel_inspection.py --participant P01
+No pad:              add --operator keyboard           Test the whole flow with no person: add --dry-run
+"""
+import argparse
+import csv
+import json
+import random
+import re
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "src" / "bteleop" / "src"))      # works without `pip install -e src/bteleop`
+
+try:
+    from bteleop.config import Config
+    from bteleop.experiment.metrics import metrics
+    from bteleop.experiment.plots import dashboard
+    from bteleop.experiment.scenarios import DESCRIPTION, METHODS
+    from bteleop.experiment.trial import run_trial
+    from bteleop.sim.surfaces import SURFACES
+except ImportError as e:                                              # pragma: no cover
+    raise SystemExit(f"[study] {e}. Activate the environment that has pybullet, numpy and matplotlib "
+                     "(see src/bteleop/README.md, 'Install').") from e
+
+RESULTS = HERE / "results"
+
+CONTROLS = """  Left stick   : slide the probe along the surface
+  Right stick  : lower / raise the probe (use it to approach the surface)
+  R2 trigger   : press INTO the surface (the further you pull, the harder you push)
+  Triangle     : change the close-up camera view
+  Options      : start the trial again          Circle : finish the trial"""
+
+# 1-7 ratings after every condition. (key, text, only asked when the condition renders haptic cues)
+ITEMS = [
+    ("mental", "How mentally demanding was the task?  (1 = very low, 7 = very high)", False),
+    ("effort", "How hard did you have to work to reach your level of performance?  (1 = very little, 7 = very much)", False),
+    ("frustration", "How frustrated, stressed or annoyed did you feel?  (1 = not at all, 7 = extremely)", False),
+    ("performance", "How successful do you think you were?  (1 = failed, 7 = perfect)", False),
+    ("force_aware", "I could tell how hard the probe was pressing.  (1 = disagree, 7 = agree)", False),
+    ("confidence", "I was confident that I was not pressing too hard.  (1 = disagree, 7 = agree)", False),
+    ("trigger_control", "How far I pulled R2 felt like it controlled how much force was applied.  (1 = disagree, 7 = agree)", False),
+    ("vib_changes", "The vibration felt different when I pressed harder.  (1 = disagree, 7 = agree)", True),
+    ("cue_helpful", "The vibration and trigger resistance helped me do the task.  (1 = disagree, 7 = agree)", True),
+]
+
+
+@dataclass
+class Study:
+    key: str            # "s1" ... "s4"
+    title: str
+    surface: str        # bteleop surface
+    conditions: list    # methods (bteleop.experiment.scenarios.METHODS keys)
+    story: str          # the real-world situation, read to the participant
+    task: str           # what to do, in plain words
+    tests: str          # what the study is about (experimenter only)
+
+
+def condition_order(conditions, index):
+    """Williams design: every condition appears once per position and follows every other equally often
+    (even n: n orders; odd n: 2n orders). index = participant number - 1."""
+    n = len(conditions)
+    first, lo, hi = [0], 1, n - 1
+    while len(first) < n:
+        first.append(lo)
+        lo += 1
+        if len(first) < n:
+            first.append(hi)
+            hi -= 1
+    rows = [[(c + i) % n for c in first] for i in range(n)]
+    if n % 2:
+        rows += [r[::-1] for r in rows]
+    return [conditions[j] for j in rows[index % len(rows)]]
+
+
+def participant_index(pid):
+    digits = re.sub(r"\D", "", pid)
+    return int(digits) - 1 if digits else sum(map(ord, pid))
+
+
+def ask(prompt, lo, hi, rng=None):
+    if rng:
+        return rng.randint(lo, hi)
+    while True:
+        s = input(f"  {prompt} [{lo}-{hi}]: ").strip()
+        if s.isdigit() and lo <= int(s) <= hi:
+            return int(s)
+        print(f"    please type a whole number from {lo} to {hi}")
+
+
+def pause(msg, auto):
+    if not auto:
+        input(msg)
+
+
+def git_rev():
+    try:
+        return subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=HERE, text=True,
+                                       stderr=subprocess.DEVNULL).strip()
+    except Exception:
+        return "unknown"
+
+
+def append_csv(path, row):
+    new = not path.exists()
+    with open(path, "a", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(row))
+        if new:
+            w.writeheader()
+        w.writerow(row)
+
+
+def make_device(args, cfg, seed):
+    if args.operator == "dualsense":
+        from bteleop.devices.dualsense import DualSense
+        cfg.haptic.vib_pattern = args.vib_pattern
+        return DualSense(cfg.haptic, haptics_on=True)
+    if args.operator == "keyboard":
+        from bteleop.devices.operators import Keyboard
+        return Keyboard(cfg)
+    from bteleop.devices.operators import Scripted
+    return Scripted(cfg, push=1.0, reactive=True, seed=seed)
+
+
+def trial_cfg(study, practice, args):
+    cfg = Config()
+    cfg.sim.surface = study.surface
+    L = SURFACES[study.surface](0.0).length
+    cfg.task.timeout_s = args.timeout or max(40.0, 20.0 + L / 0.02)
+    if practice:
+        cfg.task.timeout_s = max(cfg.task.timeout_s, 60.0)
+    if args.dry_run:
+        cfg.task.timeout_s = 15.0 + L / 0.025
+    return cfg
+
+
+def run_one(study, args, outdir, device, name, block, label, practice, seed):
+    cfg = trial_cfg(study, practice, args)
+    scripted = args.operator == "scripted"
+    dev = make_device(args, cfg, seed) if scripted else device
+    if hasattr(dev, "haptics_on"):
+        dev.haptics_on = METHODS[name][1]
+    resets = 0
+    while True:
+        rows, info = run_trial(cfg, name, dev, gui=not args.dry_run, hud=False, view="all", inset="window")
+        if rows is not None:
+            break
+        resets += 1
+        print(f"[study] reset ({resets}), restarting the trial")
+    if scripted:
+        dev.close()
+    if not rows:
+        print("[study] nothing was logged for this trial")
+        return None
+    stem = outdir / f"{study.surface}_{name}_{label}"
+    with open(str(stem) + ".csv", "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+    m = metrics(rows, cfg, info)
+    dashboard(rows, cfg, f"{name} on {study.surface} ({label}): {'PASS' if m['success'] else 'FAIL ' + m['fail_reason']}",
+              str(stem) + ".png")
+    row = dict(participant=args.participant, study=study.key, block=block, condition=name, trial=label,
+               practice=int(practice), resets=resets, **m)
+    if not practice:
+        append_csv(outdir / "trials.csv", row)
+    print(f"[study] {label:8s} {'PASS' if m['success'] else 'FAIL'}  peak {m['fn_peak']} N  time {m['time_s']} s  "
+          f"coverage {m['coverage_pct']} %  path err {m['path_err_rms_mm']} mm  {m['fail_reason']}")
+    return m
+
+
+def background(pdir, auto, rng):
+    path = pdir / "participant.json"
+    if path.exists():
+        return
+    print("\n--- Participant information (stored under the participant ID only, no names) ---")
+    if auto:
+        info = dict(consent=True, gamepad=rng.randint(1, 5), robots=rng.randint(1, 5), hand="right")
+    else:
+        if input("  Has the participant read the information sheet and agreed to take part? [y/n]: ").strip().lower() != "y":
+            raise SystemExit("[study] no consent: session not started")
+        info = dict(consent=True,
+                    gamepad=ask("Experience with game controllers (1 = none, 5 = daily)", 1, 5),
+                    robots=ask("Experience with robots, haptics or teleoperation (1 = none, 5 = expert)", 1, 5),
+                    hand=input("  Dominant hand [left/right]: ").strip().lower() or "right")
+    info["date"] = time.strftime("%Y-%m-%d %H:%M")
+    path.write_text(json.dumps(info, indent=1))
+
+
+def questionnaire(study, args, outdir, name, block, rng):
+    haptic = METHODS[name][1]
+    print(f"\n--- Condition {block}: please rate this condition ---")
+    row = dict(participant=args.participant, study=study.key, block=block, condition=name)
+    for key, text, haptic_only in ITEMS:
+        row[key] = "" if (haptic_only and not haptic) else ask(text, 1, 7, rng)
+    row["comment"] = "" if args.dry_run else input("  Anything you noticed about this condition? (Enter to skip): ").strip()
+    append_csv(outdir / "questionnaire.csv", row)
+
+
+def run_study(study):
+    ap = argparse.ArgumentParser(description=f"{study.title}\n\n{__doc__}", formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--participant", required=True, help="e.g. P01 (the number sets the condition order)")
+    ap.add_argument("--operator", default="dualsense", choices=["dualsense", "keyboard", "scripted"])
+    ap.add_argument("--trials", type=int, default=2, help="scored trials per condition (default 2)")
+    ap.add_argument("--no-practice", action="store_true", help="skip the practice trial before each condition")
+    ap.add_argument("--vib-pattern", action="store_true",
+                    help="rumble as a pattern (steady, pulses, two-motor warning) instead of amplitude only; "
+                         "use the same setting for every participant of a study")
+    ap.add_argument("--timeout", type=float, default=None, help="trial time limit [s] (default: from the path length)")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="no person, no window: scripted operator and random questionnaire answers (tests the flow)")
+    ap.add_argument("--out", default=str(RESULTS), help="results root (default user-studies/results)")
+    args = ap.parse_args()
+    if args.dry_run:
+        args.operator = "scripted"
+    auto = args.dry_run
+    rng = random.Random(participant_index(args.participant)) if auto else None
+
+    outdir = Path(args.out) / args.participant / study.key
+    outdir.mkdir(parents=True, exist_ok=True)
+    order = condition_order(study.conditions, participant_index(args.participant))
+    done = set()
+    if (outdir / "questionnaire.csv").exists():
+        with open(outdir / "questionnaire.csv", newline="") as f:
+            done = {r["condition"] for r in csv.DictReader(f)}
+
+    print(f"\n=== {study.title} | participant {args.participant} | surface: {study.surface} ===")
+    print(f"order: {' -> '.join(order)}   (experimenter only; the participant sees Condition 1..{len(order)})")
+    if done:
+        print(f"already finished in an earlier session: {sorted(done)} (skipped)")
+    background(outdir.parent, auto, rng)
+    (outdir / "session.json").write_text(json.dumps(dict(
+        study=study.key, title=study.title, participant=args.participant, order=order, surface=study.surface,
+        operator=args.operator, trials=args.trials, practice=not args.no_practice, vib_pattern=args.vib_pattern,
+        git=git_rev(),
+        started=time.strftime("%Y-%m-%d %H:%M:%S"), tests=study.tests,
+        methods={n: DESCRIPTION[n] for n in order}), indent=1))
+
+    print(f"\n{study.story}\n\nYOUR TASK: {study.task}\n\nCONTROLS:\n{CONTROLS}\n")
+    pause("Press Enter when the participant is ready to begin... ", auto)
+
+    device = None if auto else make_device(args, Config(), 0)
+    try:
+        for b, name in enumerate(order, 1):
+            if name in done:
+                continue
+            print(f"\n========== Condition {b} of {len(order)} ==========")
+            if not args.no_practice:
+                pause("Practice trial: take your time and try the surface. Press Enter to start... ", auto)
+                run_one(study, args, outdir, device, name, b, "practice", True, seed=100 * b)
+            for t in range(1, args.trials + 1):
+                pause(f"Trial {t} of {args.trials}: press Enter to start... ", auto)
+                run_one(study, args, outdir, device, name, b, f"t{t}", False, seed=100 * b + t)
+            questionnaire(study, args, outdir, name, b, rng)
+            if b < len(order):
+                pause("Short break. Press Enter for the next condition... ", auto)
+    finally:
+        if device is not None:
+            device.close()
+
+    print("\n--- Final questions ---")
+    if auto:
+        final = dict(pick=rng.randint(1, len(order)), comfort=rng.randint(1, len(order)), comments="dry run")
+    else:
+        final = {key: ask(f"{q}? (Condition number)", 1, len(order))
+                 for key, q in (("pick", "Which condition would you choose for a real job"),
+                                ("comfort", "Which condition was the most comfortable"))}
+        final["comments"] = input("  Any other comments, problems or suggestions: ").strip()
+    final["pick_method"] = order[final["pick"] - 1]
+    final["comfort_method"] = order[final["comfort"] - 1]
+    meta = json.loads((outdir / "session.json").read_text())
+    meta.update(final=final, finished=time.strftime("%Y-%m-%d %H:%M:%S"))
+    (outdir / "session.json").write_text(json.dumps(meta, indent=1))
+    print(f"\nThank you. Everything was saved in {outdir}")

@@ -1,0 +1,6 @@
+numpy
+matplotlib
+pybullet          # Windows: install from conda-forge instead (see README)
+pydualsense==0.7.5
+pytest
+opencv-python     # close-up camera window

@@ -1,0 +1,19 @@
+# LaTeX build output
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.nav
+*.snm
+*.toc
+*.synctex.gz
+*.vrb
+
+# user-study data: participant folders, scratch dry runs and analysis output (see CLAUDE.md: no results in git)
+user-studies/results/
+user-studies/_dryrun/
+user-studies/analysis/
+__pycache__/
