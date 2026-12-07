@@ -1,4 +1,4 @@
-"""PyBullet scene: Franka arm + spherical probe + rigid inspection surface (plane or curved).
+"""PyBullet scene: Franka arm + spherical probe + rigid inspection surface (plane, convex cylinder, or sinusoid).
 
 Plays the role of the paper's UR10 + force sensor + blackboard (Fig. 1, blocks 5-7):
 joint-position-controlled arm, probe-surface contact wrench reconstructed from contact points,
@@ -13,6 +13,10 @@ import pybullet_data
 PROBE_R = 0.01          # probe sphere radius [m]
 TOOL_OFFSET = 0.13      # hand frame -> probe centre along hand z [m]
 Q_HOME = [0.0, -0.5, 0.0, -2.4, 0.0, 1.9, 0.785]
+# sinusoidal surface: z = top + WAVE_A * cos(WAVE_K * (x - WAVE_X0)); one period over the traced 0.45-0.65 m
+WAVE_A, WAVE_X0, WAVE_K = 0.015, 0.45, 2 * np.pi / 0.2    # amplitude [m], crest position [m], wavenumber [rad/m]
+WAVE_X, WAVE_N = (0.35, 0.75), 161                         # heightfield extent along x [m], samples (2.5 mm apart)
+WAVE_KS = 2900.0   # heightfield per-body stiffness: the probe touches ~3-4 triangles at once, which stack their springs
 
 
 class Scene:
@@ -57,6 +61,21 @@ class Scene:
             col = p.createCollisionShape(p.GEOM_BOX, halfExtents=half)
             vis = p.createVisualShape(p.GEOM_BOX, halfExtents=half, rgbaColor=rgba)
             self.surface = p.createMultiBody(0, col, vis, [0.55, 0.0, top - half[2]])
+        elif self.surface_kind == "wavy":  # sinusoid along x (crest, trough, crest), as a heightfield
+            xs = np.linspace(WAVE_X[0], WAVE_X[1], WAVE_N)
+            h = np.tile(WAVE_A * np.cos(WAVE_K * (xs - WAVE_X0)), (9, 1)).ravel()     # index = i_x + j_y * n_x
+            col = p.createCollisionShape(p.GEOM_HEIGHTFIELD, meshScale=[xs[1] - xs[0], 0.05, 1.0],
+                                         heightfieldData=h.tolist(), numHeightfieldRows=WAVE_N,
+                                         numHeightfieldColumns=9, flags=p.GEOM_CONCAVE_INTERNAL_EDGE)
+            base = [(WAVE_X[0] + WAVE_X[1]) / 2, 0.0, top]
+            self.surface = p.createMultiBody(0, col, basePosition=base)
+            p.changeVisualShape(self.surface, -1, rgbaColor=rgba)
+            # PyBullet centres a heightfield on the mid-range of its data: measure the crest and shift to match
+            hit = p.rayTest([WAVE_X0, 0, top + WAVE_A + 0.01], [WAVE_X0, 0, top - 0.05])[0]
+            if hit[0] != self.surface:
+                raise RuntimeError("heightfield calibration ray hit something else")
+            base[2] += top + WAVE_A - hit[3][2]
+            p.resetBasePositionAndOrientation(self.surface, base, [0, 0, 0, 1])
         else:  # convex cylinder, axis along y
             R, L = 0.30, 0.40
             col = p.createCollisionShape(p.GEOM_CYLINDER, radius=R, height=L)
@@ -64,8 +83,9 @@ class Scene:
             self.cyl_R, self.cyl_c = R, np.array([0.55, 0.0, top - R])
             self.surface = p.createMultiBody(0, col, vis, self.cyl_c.tolist(),
                                              p.getQuaternionFromEuler([np.pi / 2, 0, 0]))
-        p.changeDynamics(self.surface, -1, lateralFriction=0.3, contactStiffness=self.Ke,
-                         contactDamping=2 * np.sqrt(self.Ke * 0.05))
+        ks = WAVE_KS if self.surface_kind == "wavy" else self.Ke
+        p.changeDynamics(self.surface, -1, lateralFriction=0.3, contactStiffness=ks,
+                         contactDamping=2 * np.sqrt(ks * 0.05))
 
     def _build_probe(self):
         col = p.createCollisionShape(p.GEOM_SPHERE, radius=PROBE_R)
@@ -99,9 +119,20 @@ class Scene:
         """Analytic surface height and outward normal under x -- ground truth for the path/normal."""
         if self.surface_kind == "plane":
             return self.surface_top, np.array([0.0, 0.0, 1.0])
+        if self.surface_kind == "wavy":
+            slope = -WAVE_A * WAVE_K * np.sin(WAVE_K * (x - WAVE_X0))
+            n = np.array([-slope, 0.0, 1.0])
+            return self.surface_top + WAVE_A * np.cos(WAVE_K * (x - WAVE_X0)), n / np.linalg.norm(n)
         dx = x - self.cyl_c[0]
         z = self.cyl_c[2] + np.sqrt(self.cyl_R ** 2 - dx ** 2)
         return z, np.array([dx, 0.0, z - self.cyl_c[2]]) / self.cyl_R
+
+    def gap(self, tip):
+        """Signed distance from the probe surface to the surface [m]; < 0 = penetration, > 0 = contact lost."""
+        if self.surface_kind == "curved":
+            return float(np.linalg.norm(tip - self.cyl_c) - self.cyl_R - PROBE_R)
+        z, n = self.surface_height_normal(tip[0])
+        return float((tip[2] - z) * n[2] - PROBE_R)      # vertical gap projected on the normal (exact on the plane)
 
     def contact_wrench(self):
         """Force the robot exerts on the environment [N] (= -force on probe), true normal, #points."""

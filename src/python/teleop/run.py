@@ -2,7 +2,7 @@
 """Run the report's experiments (Sec. VII) in PyBullet and log everything needed to judge them.
 
   python -m teleop.run --scenario C                       # one scenario, headless, scripted+reactive operator
-  python -m teleop.run --scenario all                     # baseline, A, B, C + curved-surface extension (X*)
+  python -m teleop.run --scenario all                     # baseline, A, B, C + curved-surface extensions (X*, W*)
   python -m teleop.run --scenario C --gui                 # watch it (real-time, force arrow + cue overlay)
   python -m teleop.run --scenario C --operator dualsense --gui   # you drive with the PS5 controller
 
@@ -37,8 +37,11 @@ SCENARIOS = {
     "X":        ("curved", Mode(saturation=True, force_track=True, normal="est"), 5.0, True),
     "Xfixed":   ("curved", Mode(saturation=True, force_track=True, normal="fixed"), 5.0, True),
     "Xoracle":  ("curved", Mode(saturation=True, force_track=True, normal="oracle"), 5.0, True),
+    "W":        ("wavy", Mode(saturation=True, force_track=True, normal="est"), 5.0, True),
+    "Wfixed":   ("wavy", Mode(saturation=True, force_track=True, normal="fixed"), 5.0, True),
+    "Woracle":  ("wavy", Mode(saturation=True, force_track=True, normal="oracle"), 5.0, True),
 }
-PLANAR, CURVED = ["baseline", "A", "B", "C"], ["X", "Xfixed", "Xoracle"]
+PLANAR, CURVED, WAVY = ["baseline", "A", "B", "C"], ["X", "Xfixed", "Xoracle"], ["W", "Wfixed", "Woracle"]
 
 
 # ------------------------------------------------------------------ operators
@@ -170,9 +173,9 @@ class Keyboard:
 
 
 # -------------------------------------------------------------------- one run
-def run_scenario(name, args):
+def run_scenario(name, args, overrides=None):
     surface, mode, f_des, haptic = SCENARIOS[name]
-    P = replace(Params(), f_des=f_des)
+    P = replace(Params(), f_des=f_des, **(overrides or {}))
     sc = Scene(gui=args.gui, surface=surface)
     z0 = sc.surface_height_normal(X0)[0] + PROBE_R + 0.03
     p0 = np.array([X0, 0.0, z0])
@@ -211,9 +214,8 @@ def run_scenario(name, args):
             t1 = time.perf_counter()
             sc.step()
             t += P.dt
-            z_s, n_gt = sc.surface_height_normal(tip[0])
-            n_gt = n_true if n_true is not None else n_gt
-            dist = (np.linalg.norm(tip - sc.cyl_c) - sc.cyl_R - PROBE_R) if surface == "curved" else tip[2] - z_s - PROBE_R
+            n_gt = n_true if n_true is not None else sc.surface_height_normal(tip[0])[1]
+            dist = sc.gap(tip)
             ang = lambda a, b: float(np.degrees(np.arccos(np.clip(a @ b, -1, 1))))
             rows.append(dict(
                 t=t, phase=phase, **{f"u_{k}": u[i] for i, k in enumerate("xyz")},
@@ -367,7 +369,7 @@ def write_csv(rows, path):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--scenario", default="C", help=f"{list(SCENARIOS)} | planar | curved | all")
+    ap.add_argument("--scenario", default="C", help=f"{list(SCENARIOS)} | planar | curved | wavy | all")
     ap.add_argument("--operator", default="reactive", choices=["scripted", "reactive", "dualsense", "keyboard"])
     ap.add_argument("--controller-index", type=int, default=0, help="which pad if several are connected")
     ap.add_argument("--gui", action="store_true")
@@ -380,7 +382,8 @@ def main():
     ap.add_argument("--hud", action="store_true", help="show the text readout (force, cues) in the GUI")
     ap.add_argument("--clutch-button", type=int, default=None, help="DualSense button held to move (default: always on)")
     args = ap.parse_args()
-    names = {"all": PLANAR + CURVED, "planar": PLANAR, "curved": CURVED}.get(args.scenario, [args.scenario])
+    names = {"all": PLANAR + CURVED + WAVY, "planar": PLANAR, "curved": CURVED, "wavy": WAVY}.get(
+        args.scenario, [args.scenario])
     outdir = args.outdir or str(config.RESULTS / time.strftime("%Y%m%d_%H%M%S"))
     os.makedirs(outdir, exist_ok=True)
     results, summ = [], []
