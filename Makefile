@@ -27,9 +27,10 @@ lint:
 sim:
 	./scripts/sim.sh
 
-# Headless run of every scenario; writes results/<stamp>/.
+# Headless run of every scenario, then the gain sweep; writes results/<stamp>/ and figures/tune.pdf.
 reproduce:
 	$(PY) -m teleop.run --scenario all --operator scripted
+	$(PY) -m teleop.tune
 
 # Phase 3 pilot sweep; writes results/pilot_<stamp>/.
 pilot:
