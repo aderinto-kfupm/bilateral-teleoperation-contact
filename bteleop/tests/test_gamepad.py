@@ -51,6 +51,13 @@ def test_buttons_fire_once_per_press():
     assert g.read().view
 
 
+def test_switch_off_is_never_dropped_by_the_rate_limit():
+    g = pad()
+    g.render(1.0, 1.0)
+    g.render(0.0, 0.0)                                                           # trial end, a few ms later
+    assert g.xi.rumbles[-1] == (1, 0, 0)
+
+
 def test_rumble_follows_a_vib_like_the_dualsense_and_stops_on_close(monkeypatch):
     t = [0.0]
     monkeypatch.setattr(gamepad, "time", type("T", (), {"perf_counter": staticmethod(lambda: t[0]), "sleep": staticmethod(lambda s: None),
