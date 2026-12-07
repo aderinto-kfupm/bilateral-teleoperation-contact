@@ -1,7 +1,7 @@
 """Packs what the browser loads: site/ = the static page + bundle/ (app.pack, the PyBullet wheel, pictures).
 app.pack is a zip file under another name: download managers (IDM, ...) grab *.zip and leave the page with nothing.
 
-    python make_bundle.py --data <pybullet_data folder> --out site [--rev <git revision>]
+    python make_bundle.py --data <pybullet_data folder> --out site [--rev <git revision>]       (the studies write it into session.json)
 """
 import argparse
 import shutil
@@ -18,7 +18,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--data", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
-    ap.add_argument("--rev", default="unknown")
+    ap.add_argument("--rev", help="code version to record (default: the REVISION file written by publish.sh)")
     a = ap.parse_args()
     shutil.copytree(HERE / "static", a.out, dirs_exist_ok=True)
     bundle = a.out / "bundle"
@@ -28,7 +28,8 @@ def main():
     studies = sorted((PKG / "user-studies").glob("study[1-4]_*.py")) + [PKG / "user-studies" / "study_common.py"]
     with zipfile.ZipFile(bundle / "app.pack", "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.write(HERE / "web_bridge.py", "web_bridge.py")
-        z.writestr("REVISION", (a.rev or "unknown")[:12])
+        stamp = HERE / "REVISION"
+        z.writestr("REVISION", (a.rev or (stamp.read_text() if stamp.exists() else "unknown")).strip()[:12])
         for f in sorted(code.rglob("*.py")):
             z.write(f, f"src/bteleop/src/bteleop/{f.relative_to(code).as_posix()}")
         for f in studies:

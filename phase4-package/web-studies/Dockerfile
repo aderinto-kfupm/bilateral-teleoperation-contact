@@ -7,8 +7,7 @@ RUN pip download --no-cache-dir --no-deps --only-binary=:all: --platform manylin
  && python -c "import glob, zipfile; z = zipfile.ZipFile(glob.glob('/dl/*.whl')[0]); keep = ('pybullet_data/franka_panda/', 'pybullet_data/table/', 'pybullet_data/plane', 'pybullet_data/checker_blue'); z.extractall('/models', [n for n in z.namelist() if n.startswith(keep)])" \
  && rm -rf /dl
 COPY . /pkg
-ARG SOURCE_COMMIT=unknown
-RUN python /pkg/web-studies/make_bundle.py --data /models/pybullet_data --out /site --rev "$SOURCE_COMMIT"
+RUN python /pkg/web-studies/make_bundle.py --data /models/pybullet_data --out /site
 
 FROM python:3.12-slim
 RUN useradd --system --uid 10001 app && mkdir /data && chown app /data
