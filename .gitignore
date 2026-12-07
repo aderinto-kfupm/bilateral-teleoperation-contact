@@ -40,3 +40,18 @@ Thumbs.db
 .vscode/
 .idea/
 .claude/settings.local.json
+
+# Local-only working files
+/command.txt
+/*.zip
+/image*.png
+/figures/screenshots/
+/writeup/draft.tex
+/docs/overview/
+/phase4-package/user-studies/instructions.pdf
+
+# Course hand-in documents: kept off this public repository (do not force-add)
+/phase4-package/paper/main.tex
+/phase4-package/paper/references.bib
+/phase4-package/report/main.tex
+/phase4-package/slides/main.tex
