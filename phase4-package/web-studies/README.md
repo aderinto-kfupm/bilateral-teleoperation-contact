@@ -46,4 +46,11 @@ Differs:
 After changing `bteleop/`, run `make sync-src` as usual; the web app packs `src/` and `user-studies/` at build time.
 The PyBullet wheel in `wheel/` is rebuilt with the command at the top of `wheel/Dockerfile`.
 
-Deployment: Coolify, Docker Compose build pack, `/docker-compose.coolify.yml`, branch `phase4-package`.
+## Deploying a change
+
+Coolify builds the branch `web-studies-deploy` (Docker Compose build pack, `/docker-compose.coolify.yml`). The
+repository is public, so that branch holds only what the site needs. Commit your change, then:
+
+    sh phase4-package/web-studies/publish.sh
+
+Do not deploy while a session is running: a restart interrupts saving until the new container is up.
