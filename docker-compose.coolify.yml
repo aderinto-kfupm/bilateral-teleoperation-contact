@@ -1,0 +1,28 @@
+# User studies web app (phase4-package/web-studies), Coolify "Docker Compose" build pack.
+# Domain: https://studies.abdurrahmanaderinto.com -> service "studies", port 8000. Participant data: volume "studydata".
+services:
+  studies:
+    build:
+      context: ./phase4-package
+      dockerfile: web-studies/Dockerfile
+      args:
+        SOURCE_COMMIT: ${SOURCE_COMMIT:-unknown}
+    restart: unless-stopped
+    expose: ["8000"]
+    environment:
+      EXPERIMENTER_CODE: ${SERVICE_PASSWORD_EXPERIMENTER}
+      ADMIN_PASSWORD: ${SERVICE_PASSWORD_64_ADMIN}
+    volumes:
+      - studydata:/data
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+volumes:
+  studydata:
