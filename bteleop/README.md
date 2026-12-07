@@ -132,30 +132,30 @@ it appears in every camera. Every scenario gets the same views, so the compariso
 | reset the trial | Options | R |
 | end the trial and save | Circle | Q |
 
-### Optional vibration pattern (`--vib-pattern`)
+### Vibration pattern (on by default; `--no-vib-pattern` turns it off)
 
-By default the rumble only gets stronger as the feedback force grows. With `--vib-pattern` it also changes character
-(thresholds are the saturation threshold 10 N and the failure limit 20 N; all values are in `HapticConfig`):
+The rumble changes character, not only strength, as the feedback force grows (thresholds are the saturation threshold
+10 N and the failure limit 20 N; all values are in `HapticConfig`). With `--no-vib-pattern` it only gets stronger:
 
 | Feedback force | Rumble |
 |---|---|
 | below 0.5 N | off |
-| 0.5 - 10 N | steady buzz on the heavy (left) motor, stronger with force |
-| 10 - 20 N | pulses on the heavy motor, 2 Hz rising to 6 Hz |
-| above 20 N | warning: left and right motors alternate at 8 Hz, full strength |
+| 0.5 - 10 N | touching: soft steady hum on the light (right) motor |
+| 10 - 20 N | pressing hard: strong thumps on the heavy (left) motor, 2 per second |
+| above 20 N | too hard: both motors at full strength, without a break |
 
 The pad takes one intensity per motor at 60 Hz, so only slow patterns are possible; the zones and rates need a feel-test
 on the real pad (`python tools\test_dualsense.py --step 5` ramps a fake force through all three zones). The pattern is
 produced in the device layer: the logged cue `a_vib` is still the amplitude map, so cue-variation metrics are unchanged,
 and every condition with a cue uses the same map. Use the same setting for every participant of a study
-(`--vib-pattern` is also accepted by the `user-studies/` scripts and recorded in `session.json`).
+(the `user-studies/` scripts take the same switch and record it in `session.json`).
 
 ### Testing with a generic gamepad (`--operator gamepad`)
 
 Without a DualSense, an Xbox-style pad (an 8BitDo in X-input mode, ...) works on Windows through the XInput DLL, nothing to
 install: `python -m bteleop.run --scenario C --operator gamepad --gui`. Same mapping (left stick, right stick vertical,
 **RT** = push depth); **Start** = reset, **B** = end, **Y** = camera view; the rumble follows the cue exactly as on the
-DualSense (`--vib-pattern` works too). There is **no trigger resistance**, so participants would feel less than the design
+DualSense (the vibration pattern too). There is **no trigger resistance**, so participants would feel less than the design
 intends: use it to test the software, not to collect study data. Check the pad with `python tools\check_gamepad.py`.
 
 ### Scenery (`sim/decor.py`)

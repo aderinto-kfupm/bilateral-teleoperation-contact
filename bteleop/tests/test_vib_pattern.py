@@ -16,24 +16,23 @@ def pulses(out):
     return sum(1 for a, b in zip(on, on[1:]) if b and not a)           # rising edges
 
 
-def test_silent_below_dead_band_and_steady_in_light_zone():
+def test_silent_below_dead_band_and_soft_hum_when_touching():
     assert set(run(0.2)) == {(0, 0)}
-    light = run(5.0)
-    assert len(set(light)) == 1 and light[0][0] > 0 and light[0][1] == 0   # one steady value, heavy motor only
+    assert set(run(5.0)) == {(0, HapticConfig().hum)}                   # one steady value, light motor only
 
 
-def test_pulses_in_middle_zone_and_pulse_rate_rises_with_force():
-    lo, hi = run(12.0), run(19.0)
-    for out in (lo, hi):
-        assert {right for _, right in out} == {0}
-        assert {left > 0 for left, _ in out} == {True, False}          # on and off
-    assert pulses(hi) > pulses(lo) + 3                                  # 2.8 Hz vs 5.6 Hz over 2 s
+def test_slow_thumps_when_pressing_hard():
+    for f in (12.0, 19.0):
+        out = run(f)
+        assert set(out) == {(255, 0), (0, 0)}                           # heavy motor, full or off
+        assert out[0] == (255, 0)                                       # felt at once on entering the zone
+        assert pulses(out) in (3, 4)                                    # about 2 per second: slow motors can follow
+        on = "".join("1" if left else "0" for left, _ in out)
+        assert min(len(s) for s in on.split("0") if s) >= 9             # each thump lasts at least 150 ms
 
 
-def test_warning_zone_alternates_the_two_motors_at_full_strength():
-    out = run(25.0)
-    assert all(left == 0 or right == 0 for left, right in out)          # never both at once
-    assert (255, 0) in out and (0, 255) in out
+def test_solid_full_strength_when_too_hard():
+    assert set(run(25.0)) == {(255, 255)}
 
 
 def test_outputs_are_valid_motor_bytes_over_a_force_sweep():
@@ -81,5 +80,4 @@ def test_render_with_pattern_pulses_and_warns(monkeypatch):
     pad, t = make_pad(monkeypatch, pattern=True)
     assert {left > 0 for left, _ in drive(pad, t, 15.0)} == {True, False}      # pulsing
     pad2, t2 = make_pad(monkeypatch, pattern=True)
-    out = drive(pad2, t2, 25.0)
-    assert (255, 0) in [tuple(m) for m in out] and (0, 255) in [tuple(m) for m in out]
+    assert {tuple(m) for m in drive(pad2, t2, 25.0)} == {(255, 255)}

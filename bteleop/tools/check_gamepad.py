@@ -5,8 +5,8 @@
 
 1. inputs : move both sticks, pull RT and press Start / B / Y; the values are printed (10 s)
 2. rumble : low, medium, strong vibration (3 s)
-3. pattern: the optional vibration pattern while a fake feedback force ramps 0 -> 28 N in 14 s:
-            steady buzz below 10 N, pulses that speed up to 20 N, then both motors alternating (14 s)
+3. pattern: the vibration pattern while a fake feedback force ramps 0 -> 28 N in 14 s:
+            soft hum below 10 N, two thumps a second up to 20 N, then a solid strong buzz (14 s)
 B skips to the next step. This pad has no trigger resistance: that part is only on the DualSense.
 """
 import argparse
@@ -62,12 +62,12 @@ def main():
         pad.render(min(1.0, f / 20.0), min(1.0, f / 30.0))
         if t - last[0] > 0.25:
             last[0] = t
-            zone = "steady" if f < 10 else "pulses" if f < 20 else "WARNING (both motors)"
+            zone = "soft hum" if f < 10 else "thumps" if f < 20 else "SOLID (too hard)"
             print(f"\r  fake force {f:5.1f} N  -> {zone:<24s}", end="")
 
     steps = [("1. inputs: move sticks, pull RT, press Start / B / Y", 10, inputs),
              ("2. rumble: low -> medium -> strong", 3, rumble),
-             ("3. vibration pattern: steady -> pulses -> warning", 14, pattern)]
+             ("3. vibration pattern: soft hum -> thumps -> solid", 14, pattern)]
     try:
         for i, (label, sec, fn) in enumerate(steps, 1):
             if a.step in (0, i):
