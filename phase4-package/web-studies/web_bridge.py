@@ -12,7 +12,9 @@ The page provides `webHost`: input (Float64Array), post(json), asset(name, bytes
   5 camera yaw  6 camera pitch  7 pad connected  8 arrows (1 L, 2 R, 4 U, 8 D, 16 PgUp, 32 PgDn)  9-13 presses of s w v r q
 """
 import csv
+import dataclasses
 import importlib
+import io
 import json
 import shutil
 import sys
@@ -26,17 +28,22 @@ APP = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP / "user-studies"))
 
 import study_common as sc                                              # noqa: E402  (also puts bteleop on the path)
+import numpy as np                                                     # noqa: E402
 import pybullet as pb                                                  # noqa: E402
 from bteleop.config import Config                                      # noqa: E402
 from bteleop.devices import dualsense, gamepad, operators              # noqa: E402
 from bteleop.devices.vib_pattern import VibPattern                     # noqa: E402
 from bteleop.experiment import trial                                   # noqa: E402
+from bteleop.experiment.metrics import metrics                         # noqa: E402
+from bteleop.experiment.scenarios import METHODS                       # noqa: E402
+from bteleop.sim.surfaces import SURFACES                              # noqa: E402
 from js import webHost as H                                            # noqa: E402
 from pyodide.ffi import to_js                                          # noqa: E402
 
 SCRIPTS = ["study1_panel_inspection", "study2_curved_part", "study3_dome_polishing", "study4_wall_marking"]
 RESULTS = Path("/results")
 VIEW = None                 # the live overlay (None = no trial on screen)
+FREE_RUN = False            # True only for a Simulation run: numbers are never sent during a user study
 SENT_ASSETS, SENT_FILES = set(), {}
 
 
@@ -246,7 +253,19 @@ class WebOverlay(trial.Overlay):
         self._labels(c)
         self.cam_target, self.cam_n, self.frame = S.path[0].copy(), S.n0.copy(), (S.e1, S.e2)
         self.moving = _send_scene(scene, self.p.texts)
+        self.sample = None
         VIEW = self
+
+    def update(self, tip, f_true, out, phase):
+        super().update(tip, f_true, out, phase)                       # force arrow and markers
+        if not FREE_RUN:                                              # a study participant must not see numbers
+            return
+        near, n = self.S.closest(tip)
+        self.sample = dict(t=round(max(0, CLOCK.n - CLOCK.SETTLE) * Config().sim.dt, 3),
+                           fn=round(max(0.0, -float(n @ f_true)), 2), est=round(float(out["fn"]), 2),
+                           felt=round(float(out["fb"]), 2), vib=round(float(out["a_vib"]), 3),
+                           trig=round(float(out["a_trig"]), 3), sat=bool(out["saturated"]),
+                           off=round(1e3 * float(np.min(np.linalg.norm(self.S.path - near, axis=1))), 2))
 
     def send(self):
         cid = self.s.cid
@@ -258,7 +277,7 @@ class WebOverlay(trial.Overlay):
         for name in trial.VIEWS:
             eye, up = self._eye_up(name)
             tiles.append([r5(eye), r5(self.cam_target), r5(up)])
-        post(t="frame", pose=pose, lines=list(self.p.lines.values()), tiles=tiles, view=self.view)
+        post(t="frame", pose=pose, lines=list(self.p.lines.values()), tiles=tiles, view=self.view, m=self.sample)
 
     def close(self):
         global VIEW
@@ -358,6 +377,67 @@ def briefing(script, operator):
 
 def order(script, pid):
     return "  ->  ".join(sc.condition_order(_study(script).conditions, sc.participant_index(pid)))
+
+
+def _free_device(req, cfg):
+    """The operator of a Simulation run; the page's "End run" button (input[14]) ends it like Circle does."""
+    if req["operator"] in ("auto", "careless"):
+        device = operators.Scripted(cfg, push=1.0, reactive=req["operator"] == "auto")
+    else:
+        device = make_device(types.SimpleNamespace(operator=req["operator"], vib_pattern=req["vib"]), cfg, 0)
+    read = device.read
+
+    def read_or_end():
+        u = read()
+        u.end = u.end or bool(H.input[14])
+        return u
+
+    device.read = read_or_end
+    return device
+
+
+def simulate(request):
+    """One free run to show the system: nothing is saved or uploaded.
+    request: {surface, method, guide, operator, vib}; operator "auto" / "careless" = nobody holds a pad."""
+    global FREE_RUN
+    req = json.loads(request)
+    code, error, device = 0, "", None
+    try:
+        mode, haptic = METHODS[req["method"]]
+        METHODS["free"] = (dataclasses.replace(mode, guide=bool(req["guide"])), haptic)
+        cfg = Config()
+        cfg.sim.surface, cfg.haptic.vib_pattern = req["surface"], bool(req["vib"])
+        auto = req["operator"] in ("auto", "careless")
+        cfg.task.timeout_s = 15.0 + SURFACES[req["surface"]](0.0).length / 0.025 if auto else 120.0
+        FREE_RUN, rows = True, None
+        while rows is None:                                            # None = restart was pressed
+            if device is None or auto:
+                device = _free_device(req, cfg)
+                if hasattr(device, "haptics_on"):
+                    device.haptics_on = haptic
+            CLOCK.reset()
+            rows, info = trial.run_trial(cfg, "free", device, gui=True, verbose=False)
+        if rows:
+            m = metrics(rows, cfg, info)
+            text = io.StringIO()
+            w = csv.DictWriter(text, fieldnames=list(rows[0]))
+            w.writeheader()
+            w.writerows(rows)
+            post(t="summary", m=m, csv=text.getvalue())
+            if CLOCK.n > CLOCK.SETTLE:
+                post(t="timing", rtf=(CLOCK.n - CLOCK.SETTLE) * Config().sim.dt / (CLOCK.last - CLOCK.first))
+            print(f"[sim] {req['surface']} {req['method']}{' + path help' if req['guide'] else ''}, {req['operator']}: "
+                  f"{'PASS' if m['success'] else 'FAIL ' + m['fail_reason']}  peak {m['fn_peak']} N  "
+                  f"mean {m['fn_mean']} N  off line {m['path_err_rms_mm']} mm  covered {m['coverage_pct']} %")
+    except SystemExit as e:
+        code, error = (1, str(e.code)) if e.code else (0, "")
+    except BaseException:
+        code, error = 1, traceback.format_exc()[-1500:]
+    finally:
+        FREE_RUN = False
+        if device is not None:
+            device.close()
+    post(t="done", code=code, error=error)
 
 
 def run(request):

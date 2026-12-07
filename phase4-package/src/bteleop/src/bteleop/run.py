@@ -56,8 +56,8 @@ def main():
     ap.add_argument("--timeout", type=float, default=None, help="trial time limit [s]")
     ap.add_argument("--push", type=float, default=1.0, help="scripted R2 travel 0..1 (1 = 20 mm past the setpoint)")
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--vib-pattern", action="store_true",
-                    help="DualSense rumble as a pattern (steady -> pulses -> two-motor warning) instead of amplitude only")
+    ap.add_argument("--vib-pattern", action=argparse.BooleanOptionalAction, default=True,
+                    help="pad rumble as a pattern (soft hum -> thumps -> solid buzz); --no-vib-pattern = amplitude only")
     args = ap.parse_args()
 
     names = {"all": PAPER + EXTENSION, "paper": PAPER, "extension": EXTENSION}.get(args.scenario, [args.scenario])

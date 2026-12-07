@@ -4,19 +4,47 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>User studies: bilateral teleoperation</title>
+<title>Bilateral teleoperation: simulation and user studies</title>
 <link rel="icon" href="bundle/kfupm_logo.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <h1>User studies</h1>
-  <span>Bilateral teleoperation for safe surface-contact tasks</span>
+  <h1><a href="#">Safe surface-contact teleoperation</a></h1>
+  <nav><a href="#sim">Simulation</a><a href="#studies">User studies</a></nav>
   <img src="bundle/kfupm_logo.png" alt="KFUPM">
 </header>
 <main>
-  <section id="setup">
-    <p id="env" role="status">Starting...</p>
+  <p id="env" role="status">Starting...</p>
+
+  <section id="home">
+    <p>A PS5 DualSense or gamepad driving a simulated Franka Panda along a surface, with force safety and haptic feedback.
+    SCE571 Robot Dynamics and Control, KFUPM.</p>
+    <div class="choices">
+      <a class="choice" href="#sim"><b>Simulation</b>
+        <span>Drive the arm yourself, or watch it, with live force numbers and a table comparing your runs. Nothing is saved.</span></a>
+      <a class="choice" href="#studies"><b>User studies</b>
+        <span>The study manager: participants, briefings, questionnaires and recorded results.</span></a>
+    </div>
+  </section>
+
+  <section id="simsetup" hidden>
+    <h2>Simulation</h2>
+    <label class="field"><b>Surface</b> <select id="surface"></select></label>
+    <label class="field"><b>Method</b> <select id="method"></select></label>
+    <label class="field"><input id="guide" type="checkbox"> path help: the robot keeps you on the yellow line</label>
+    <fieldset class="field"><legend>Who drives</legend><div id="drivers" class="field"></div></fieldset>
+    <div class="field"><button id="simconnect">Connect pad</button> <button id="simpadtest">Feel test (1 s)</button>
+      <span id="simpadstate" class="muted"></span></div>
+    <label class="field"><input id="simvib" type="checkbox" checked> vibration pattern: hum when touching, thumps when pressing hard,
+      solid buzz when too hard</label>
+    <div class="row"><button id="simstart" class="primary" disabled>Start run</button></div>
+    <p id="simnote" class="mode" role="alert"></p>
+    <pre id="simcontrols"></pre>
+  </section>
+
+  <section id="setup" hidden>
+    <h2>User studies</h2>
     <label class="field"><b>Study</b> <select id="study"></select></label>
     <p id="story" class="card"></p>
     <div class="field"><label><b>Participant ID</b> <input id="pid" maxlength="32" size="12" autocomplete="off"></label>
@@ -32,7 +60,7 @@
     <fieldset class="field"><legend>Options</legend>
       <label>scored trials per condition <input id="trials" type="number" min="1" max="5" value="2"></label>
       <label><input id="practice" type="checkbox" checked> practice trial first</label>
-      <label><input id="vib" type="checkbox"> vibration pattern (same setting for every participant of a study)</label>
+      <label><input id="vib" type="checkbox" checked> vibration pattern (same setting for every participant of a study)</label>
     </fieldset>
     <label class="field"><b>Experimenter code</b> <input id="code" type="password" size="28" autocomplete="off"></label>
     <p id="savemode" class="mode"></p>
@@ -50,9 +78,12 @@
       <button id="rescue" hidden>Download unsaved data</button><button id="stop" class="danger">Stop session</button></div>
     <p id="status" class="bar" hidden></p>
     <div id="prompt"></div>
-    <div id="trial" hidden>
-      <span class="tile" hidden></span><span class="tile" hidden></span><span class="tile" hidden></span><span class="tile" hidden></span>
-      <p id="hud"></p>
+    <div class="stage">
+      <div id="trial" hidden>
+        <span class="tile" hidden></span><span class="tile" hidden></span><span class="tile" hidden></span><span class="tile" hidden></span>
+        <p id="hud"></p>
+      </div>
+      <aside id="panel" hidden></aside>
     </div>
     <button id="logbtn" class="plain">Show log (experimenter only)</button>
     <pre id="log" hidden></pre>

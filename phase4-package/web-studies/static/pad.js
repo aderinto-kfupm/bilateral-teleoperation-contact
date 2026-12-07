@@ -94,6 +94,12 @@ export class Pad {
   rumble(left, right) {
     const a = this.gamepad()?.vibrationActuator;
     if (!a) return;
+    // Python repeats the command at 60 Hz; restarting the effect that often can stall the motors, so only send changes
+    // (and refresh a steady one before its 5 s run out).
+    const key = `${left},${right}`, now = performance.now();
+    if (key === this.sent && now - this.sentAt < 2000) return;
+    this.sent = key;
+    this.sentAt = now;
     if (!left && !right) a.reset?.();
     else a.playEffect("dual-rumble", { duration: 5000, strongMagnitude: left, weakMagnitude: right }).catch(() => {});
   }

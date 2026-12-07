@@ -1,6 +1,8 @@
-// The launcher (what study_ui.py is on the desktop): setup page, the on-screen questions, the trial view, and saving.
+// The site: home, the Simulation page (sim.js) and the user-study launcher (what study_ui.py is on the desktop):
+// setup page, the on-screen questions, the trial view, and saving.
 import { Pad } from "./pad.js";
 import { View } from "./view.js";
+import { Monitor, METHODS, OPERATORS, SURFACES } from "./sim.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
@@ -14,6 +16,7 @@ const shared = (type, length) => new type(supported ? new SharedArrayBuffer(leng
 const input = shared(Float64Array, 16), flag = shared(Int32Array, 2), answer = shared(Uint8Array, 65536);
 const pad = new Pad(input);
 const view = new View($("trial"), input);
+const monitor = new Monitor($("panel"));
 const unsaved = new Map();
 let worker, studies = [], ready = false, session = null, uploading = false;
 
@@ -24,12 +27,13 @@ function startWorker() {
   Atomics.store(flag, 0, 0);
   worker = new Worker("worker.js", { type: "module" });
   worker.onmessage = ({ data }) => onWorker(typeof data === "string" ? JSON.parse(data) : data);
-  worker.onerror = (e) => { $("env").textContent = `The simulator could not start: ${e.message || "see the browser console"}`; };
+  worker.onerror = (e) => env(`The simulator could not start: ${e.message || "see the browser console"}`);
   worker.postMessage({ t: "init", input, flag, text: answer });
 }
 
 function onWorker(m) {
-  if (m.t === "frame") view.frame(m);
+  if (m.t === "frame") { view.frame(m); if (m.m && session?.sim) monitor.sample(m.m); }
+  else if (m.t === "summary") monitor.finish(m);
   else if (m.t === "haptic") pad.haptic(m.out);
   else if (m.t === "rumble") pad.rumble(m.left, m.right);
   else if (m.t === "light") pad.light(m.rgb);
@@ -40,13 +44,13 @@ function onWorker(m) {
   else if (m.t === "file") queueUpload(m.path, m.text);
   else if (m.t === "timing" && m.rtf < 0.95) log(`[web] WARNING: this computer ran at ${(100 * m.rtf).toFixed(0)} % of real time`);
   else if (m.t === "done") finished(m.code, m.error);
-  else if (m.t === "loading") $("env").textContent = m.line;
+  else if (m.t === "loading") env(m.line);
   else if (m.t === "ready") onReady(m.studies);
   else if (m.t === "preview") { $("previewbody").replaceChildren(...briefingNodes(m.briefing)); $("preview").showModal(); }
   else if (m.t === "order") onOrder(m);
   else if (m.t === "crash") {
     if (session?.running) finished(1, m.error);
-    else $("env").textContent = `The simulator could not start: ${m.error}`;
+    else env(`The simulator could not start: ${m.error}`);
   }
 }
 
@@ -56,8 +60,14 @@ function onReady(list) {
   studies = list;
   $("study").replaceChildren(...studies.map((s) => el("option", { value: s.script, textContent: s.title })));
   if (chosen) $("study").value = chosen;
-  $("env").textContent = "Ready.";
-  refresh();
+  env("");
+  if (!$("setup").hidden) refresh();
+  else setButtons();
+}
+
+function env(line) {                                     // the loading / failure line above every page
+  $("env").textContent = line;
+  $("env").hidden = !line;
 }
 
 // ------------------------------------------------------------------------------------------------------ setup page
@@ -68,7 +78,7 @@ const kindFor = (op) => (op === "dualsense" ? "results" : "results_test");
 const validId = (pid) => /^[A-Za-z0-9_-]{1,32}$/.test(pid);
 
 function setButtons() {
-  for (const id of ["start", "preview-btn", "testrun"]) $(id).disabled = !ready || !supported;
+  for (const id of ["start", "preview-btn", "testrun", "simstart"]) $(id).disabled = !ready || !supported;
 }
 
 function note(text) { $("note").textContent = text; }
@@ -124,7 +134,7 @@ async function start() {
   if (!done && files[`${s.key}/questionnaire.csv`]) log(`[web] resuming ${pid}: conditions already rated are skipped`);
   const argv = ["--operator", op, "--trials", String(Math.min(5, Math.max(1, Number($("trials").value) || 2))), "--ui"];
   if (!$("practice").checked) argv.push("--no-practice");
-  if ($("vib").checked) argv.push("--vib-pattern");
+  if (!$("vib").checked) argv.push("--no-vib-pattern");
   launch({ script: s.script, pid, argv, files }, `${s.title}   |   participant ${pid}`, code(), kindFor(op));
 }
 
@@ -142,11 +152,81 @@ function launch(request, title, saveCode, kind) {
   $("title").textContent = title;
   $("status").hidden = true;
   $("stop").disabled = false;
-  $("setup").hidden = true;
-  $("session").hidden = false;
+  $("stop").textContent = "Stop session";
+  openSession();
   showLog(false);
   card("Please wait...", "");
   worker.postMessage({ t: "run", request });
+}
+
+// ------------------------------------------------------------------------------------------------------ pages
+const PAGES = { "#sim": "simsetup", "#studies": "setup" };
+const pageIds = ["home", "simsetup", "setup"];
+function route() {
+  if (session?.running) return;                          // a run on screen is not left by a link
+  const page = PAGES[location.hash] || "home";
+  for (const id of pageIds) $(id).hidden = id !== page;
+  $("session").hidden = true;
+  if (page === "setup") refresh();
+  if (page === "simsetup") simRefresh();
+}
+
+function openSession() {
+  for (const id of pageIds) $(id).hidden = true;
+  $("session").hidden = false;
+  $("panel").hidden = true;
+}
+
+// ------------------------------------------------------------------------------------------------------ simulation
+const KEYS = {
+  dualsense: "Left stick: slide   Right stick: lower / raise   R2: press into the surface\nTriangle: view   Options: restart   Circle: end the run",
+  gamepad: "Left stick: slide   Right stick: lower / raise   RT: press into the surface\nY: view   Start: restart   B: end the run",
+  keyboard: "Arrow keys: slide   Page Down / Up: lower / raise   S / W: press more / less\nV: view   R: restart   Q: end the run",
+};
+const AUTO = "Nothing to hold: the automatic operator lowers the probe, presses and follows the line.";
+const driver = () => document.querySelector("input[name=drv]:checked").value;
+const usesPad = (op) => op === "dualsense" || op === "gamepad";
+
+function simRefresh() {
+  const op = driver();
+  if (KEYS[op] && pad.mode !== op) pad.setMode(op);
+  $("simconnect").hidden = op !== "dualsense";
+  $("simpadtest").hidden = !usesPad(op);
+  $("simpadstate").hidden = !usesPad(op);
+  $("simcontrols").textContent = KEYS[op] || AUTO;
+  setButtons();
+}
+
+function simStart() {
+  const op = driver();
+  const request = { surface: $("surface").value, method: $("method").value, guide: $("guide").checked, operator: op, vib: $("simvib").checked };
+  $("simnote").textContent = "";
+  if (usesPad(op) && !input[7]) { location.hash = "#sim"; $("simnote").textContent = pad.describe(); return; }
+  session = { running: true, pending: null, pid: "", code: "", kind: "", sim: request };
+  $("title").textContent = `Simulation: ${SURFACES[request.surface]}, ${request.method}${request.guide ? " + path help" : ""}`;
+  $("saved").textContent = "Free run: nothing is saved.";
+  $("status").hidden = true;
+  $("rescue").hidden = true;
+  $("stop").disabled = false;
+  $("stop").textContent = "End run";
+  openSession();
+  showLog(false);
+  input[14] = 0;
+  monitor.start(request);
+  showTrial(KEYS[op]?.split("\n").join("   ") || AUTO);
+  $("panel").hidden = false;
+  worker.postMessage({ t: "sim", request });
+}
+
+function simFinished(rc, error) {
+  session.running = false;
+  pad.quiet();
+  $("stop").disabled = true;
+  const back = button("Change settings", () => { location.hash = "#sim"; route(); });
+  const again = button("Run again", simStart, true);
+  if (rc !== 0) { showLog(true); return card("The run could not start", error || "See the log below.", again, back); }
+  if (!monitor.summary) return card("Nothing was recorded", "The run ended before it began.", again, back);
+  screen(monitor.results([again, back]), simStart);
 }
 
 // ------------------------------------------------------------------------------------------------------ questions
@@ -177,6 +257,7 @@ function onQuestion(msg) {
 let enter = null;                                      // what the Enter key does on the current screen
 function screen(nodes, onEnter = null) {
   $("trial").hidden = true;
+  $("panel").hidden = true;
   pad.capture = false;
   $("prompt").hidden = false;
   $("prompt").replaceChildren(...nodes);
@@ -266,6 +347,7 @@ function showForm(m) {
 
 // ------------------------------------------------------------------------------------------------------ end and stop
 function finished(rc, error) {
+  if (session.sim) return simFinished(rc, error);
   const test = $("title").textContent.startsWith("Test run");
   const stopped = session?.stopping;
   session.running = false;
@@ -283,6 +365,7 @@ function finished(rc, error) {
 let armed = 0;
 function stop() {
   if (!session?.running) return;
+  if (session.sim) { input[14] = 1; return; }           // a free run: end it like Circle does
   if (session.pending !== null) { session.stopping = true; return reply(null, true); }       // at a question: clean stop
   if (Date.now() - armed > 4000) {                    // during a trial: ask by a second click
     armed = Date.now();
@@ -345,14 +428,14 @@ function log(line) {
 
 function showLog(show) {
   $("log").hidden = !show;
-  $("logbtn").textContent = show ? "Hide log" : "Show log (experimenter only)";
+  $("logbtn").textContent = show ? "Hide log" : session?.sim ? "Show log" : "Show log (experimenter only)";
 }
 
 // ------------------------------------------------------------------------------------------------------ wiring
 const fromLink = new URLSearchParams(location.hash.slice(1)).get("code");     // an experimenter's link: ...#code=XXXX
 if (fromLink) {
   sessionStorage.setItem("code", fromLink);
-  history.replaceState(null, "", location.pathname);
+  history.replaceState(null, "", `${location.pathname}#studies`);
 }
 $("code").value = sessionStorage.getItem("code") || "";
 $("code").oninput = () => { sessionStorage.setItem("code", code()); refresh(); };
@@ -368,12 +451,26 @@ $("padtest").onclick = () => pad.test();
 $("stop").onclick = stop;
 $("rescue").onclick = rescue;
 $("logbtn").onclick = () => showLog($("log").hidden);
-setInterval(() => { if (!$("setup").hidden) $("padstate").textContent = pad.describe(); }, 150);
+setInterval(() => {
+  if (!$("setup").hidden) $("padstate").textContent = pad.describe();
+  if (!$("simsetup").hidden) $("simpadstate").textContent = pad.describe();
+}, 150);
+const options = (map) => Object.entries(map).map(([value, textContent]) => el("option", { value, textContent }));
+$("surface").replaceChildren(...options(SURFACES));
+$("method").replaceChildren(...options(METHODS));
+$("method").value = "C";
+$("drivers").replaceChildren(...Object.entries(OPERATORS).map(([value, label]) => el("label", {},
+  el("input", { type: "radio", name: "drv", value, checked: value === "dualsense", onchange: simRefresh }), ` ${label}`)));
+$("simstart").onclick = simStart;
+$("simconnect").onclick = () => pad.connect().then(() => { $("simnote").textContent = ""; }).catch((e) => { $("simnote").textContent = e.message; });
+$("simpadtest").onclick = () => pad.test();
+addEventListener("hashchange", route);
+route();
 addEventListener("beforeunload", (e) => { if (unsaved.size || (session?.running && session.code)) e.preventDefault(); });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && session?.running && !$("trial").hidden) log("[web] WARNING: the tab was hidden during a trial");
 });
 if (navigator.hid) pad.connect().catch(() => {});      // a pad allowed earlier reconnects by itself, without a prompt
 if (supported) startWorker();
-else $("env").textContent = "This browser cannot run the simulator. Use a recent Chrome or Edge on a computer.";
+else env("This browser cannot run the simulator. Use a recent Chrome or Edge on a computer.");
 setButtons();

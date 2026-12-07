@@ -29,7 +29,7 @@ class _Maker:
 
     def disc(self, S, pt, radius, rgba, lift):
         """A flat disc lying on the surface at pt."""
-        from .scene import _quat, _rot_between          # imported here: scene.py imports this module
+        from .scene import _quat, _rot_between  # imported here: scene.py imports this module
         n = S.closest(pt)[1]
         self.cyl(radius, 0.0006, np.asarray(pt) + n * lift, rgba, _quat(_rot_between([0, 0, 1], n)))
 
