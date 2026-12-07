@@ -1,0 +1,8 @@
+# Allow-list for web-studies/Dockerfile: nothing else (above all no participant data) can reach the image.
+*
+!web-studies
+!src/bteleop/src
+!user-studies/*.py
+!shared/figures
+web-studies/wheel/Dockerfile
+**/__pycache__

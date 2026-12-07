@@ -9,6 +9,7 @@ Everything for the Phase 4-5 hand-in in one folder, including the implementation
 | `slides/` | presentation, Beamer, light theme in the KFUPM logo's green | `cd slides && latexmk -pdf main.tex` |
 | `report/` | progress report: traceability of the instructor's seven points to code and evidence, plus the whole project (system, results, evaluation plan, limitations) | `cd report && latexmk -pdf main.tex` |
 | `user-studies/` | four user-study scripts (PS5 DualSense), shared runner, analysis, and an on-screen launcher (study, participant ID, consent and ratings as forms); see its README | double-click `user-studies/launch_studies.bat` (or `python study1_panel_inspection.py --participant P01`) |
+| `web-studies/` | the same four studies in the browser (<https://studies.abdurrahmanaderinto.com>): the unchanged Python runs in the participant's browser, the server stores results; see its README | `python web-studies/test_server.py`; deployed from `/docker-compose.coolify.yml` |
 | `shared/` | figures, tables and the block diagram used by all three documents (generated; the transparent KFUPM logo is `shared/figures/kfupm_logo.png`) | `make assets` |
 | `tools/` | `make_tables.py` (from `src/bteleop/docs/studies/summary.md`), `render_surfaces.py`, `pilot_sweep.py`, `remove_logo_bg.py`, and `sync_src.py` (refreshes `src/`) | |
 

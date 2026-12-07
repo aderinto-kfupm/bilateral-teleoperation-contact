@@ -17,4 +17,6 @@ user-studies/results/
 user-studies/results_test/
 user-studies/_dryrun/
 user-studies/analysis/
+web-studies/site/
+web-studies/data/
 __pycache__/
