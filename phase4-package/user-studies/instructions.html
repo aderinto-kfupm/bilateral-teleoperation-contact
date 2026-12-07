@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<!-- User instructions for the teleoperation framework. Open in Chrome and print (one page; scale to fit for A3). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Instructions for users: teleoperation framework</title>
+<style>
+  @page { size: A4; margin: 12mm }
+  body { font: 10.5pt/1.35 Arial, sans-serif; color: #14231C; max-width: 186mm; margin: 0 auto }
+  h1 { font-size: 17pt; color: #1F5130; margin: 0 0 2px }
+  h2 { font-size: 12pt; color: #1F5130; border-bottom: 1.5px solid #337F41; margin: 10px 0 5px }
+  p { margin: 4px 0 }
+  ol, ul { margin: 4px 0; padding-left: 20px }
+  table { border-collapse: collapse; width: 100% }
+  th, td { text-align: left; vertical-align: top; padding: 3px 8px 3px 0; border-bottom: 1px solid #C5CDC7 }
+  .box { border: 1.5px solid #337F41; background: #EDF4EE; padding: 6px 10px; margin-top: 8px }
+</style>
+</head>
+<body>
+<h1>Guide a robot arm along a surface, by feel</h1>
+<p>SCE571 Robot Dynamics and Control, KFUPM. You will use a PS5 DualSense to drive a <b>simulated</b> Franka Panda arm
+holding a round probe. Slide the probe along the yellow line from the green <b>START</b> flag to the red <b>FINISH</b> flag,
+staying in contact without pressing too hard.</p>
+
+<h2>Controls</h2>
+<table>
+<tr><th style="width:36%">Control</th><th>What it does</th></tr>
+<tr><td>Left stick</td><td>Slide the probe as you see it: right = right, up = away from you</td></tr>
+<tr><td>Right stick (up / down)</td><td>Raise / lower the probe. Use it to approach the surface</td></tr>
+<tr><td>R2 trigger</td><td>Press into the surface: the further you pull, the deeper you push</td></tr>
+<tr><td>Triangle</td><td>Change the close-up camera view (the side view shows the gap under the probe)</td></tr>
+<tr><td>Options</td><td>Start the trial again</td></tr>
+<tr><td>Circle</td><td>Finish the trial</td></tr>
+</table>
+
+<h2>Steps</h2>
+<ol>
+<li>Read the briefing on screen and press <b>I understand: start</b>.</li>
+<li>The probe starts 3 cm above the line. Lower it gently with the right stick until it touches.</li>
+<li>Pull <b>R2 slowly</b> to keep contact. A sudden full pull presses too hard.</li>
+<li>Follow the line with the left stick to the FINISH flag.</li>
+<li>Read the result card, then continue. After each condition, answer the short 1 to 7 questions.</li>
+</ol>
+
+<h2>You pass a trial only if all of these hold</h2>
+<ul>
+<li>The force never goes above <b>20 N</b>.</li>
+<li>Contact is never lost for more than <b>1 second</b>.</li>
+<li>At least <b>90 %</b> of the line is covered in contact.</li>
+<li>You reach FINISH in time: <b>40 s</b> (flat panel, curved part, dome), <b>61 s</b> (wall writing).</li>
+<li>The arm is not stretched to the limit of its reach.</li>
+</ul>
+
+<h2>What you may feel</h2>
+<p>Vibration and a stiffer R2 trigger grow as you push harder. Ease off when they grow strong. The conditions differ
+on purpose: in some of them you feel nothing and must judge by eye. You are only told "Condition 1, 2, 3".</p>
+
+<h2>The four tasks</h2>
+<table>
+<tr><th style="width:36%">Study</th><th>Surface and path</th></tr>
+<tr><td>1. Flat panel inspection</td><td>Flat plate, 20 cm straight line</td></tr>
+<tr><td>2. Curved part</td><td>Cylinder, 20 cm over the top</td></tr>
+<tr><td>3. Dome polishing</td><td>Dome, 36 cm circle</td></tr>
+<tr><td>4. Wall marking</td><td>Vertical board, writing the letters ACG (82 cm)</td></tr>
+</table>
+
+<p>You may stop at any time. Results are stored under a participant ID only, with no names.</p>
+
+<div class="box">
+<b>Team setup before the session:</b> connect the DualSense by USB cable; close Steam, DS4Windows and DSX; double-click
+<b>launch_studies.bat</b>; press <b>Check the pad</b>; choose the study, press <b>Next free ID</b>, then <b>Start session</b>.
+Keep the log hidden: it names the method.
+</div>
+</body>
+</html>
