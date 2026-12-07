@@ -124,7 +124,7 @@ async function start() {
   if (!done && files[`${s.key}/questionnaire.csv`]) log(`[web] resuming ${pid}: conditions already rated are skipped`);
   const argv = ["--operator", op, "--trials", String(Math.min(5, Math.max(1, Number($("trials").value) || 2))), "--ui"];
   if (!$("practice").checked) argv.push("--no-practice");
-  if ($("vib").checked) argv.push("--vib-pattern");
+  if (!$("vib").checked) argv.push("--no-vib-pattern");
   launch({ script: s.script, pid, argv, files }, `${s.title}   |   participant ${pid}`, code(), kindFor(op));
 }
 
