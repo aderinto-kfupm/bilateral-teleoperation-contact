@@ -21,6 +21,8 @@ suggests one and the page shows the condition order for it), choose the controll
 background questions, the 1-7 ratings and every "press Start" prompt appear as on-screen forms; the PyBullet window and the
 close-up window open as usual. Data are written exactly as with the terminal scripts below, which are what the launcher runs.
 
+- **Free practice** (bottom of the setup page, or `python practice.py`): pick a surface and switch path help, the 10 N depth
+  limit, force hold and feedback on or off, to feel what each support does. It is not study data (`results_test/practice/`).
 - **Buttons:** *Check the pad* opens the hardware test in a console; *Test run (no person)* runs the flow with a scripted
   operator and saves nothing under `results/`; *Open results folder*; *Analyze results* (runs `analyze.py`).
 - **What the participant sees.** After consent, a **briefing** (a picture of the scene, the situation, the objective, how to do
@@ -65,9 +67,11 @@ python study1_panel_inspection.py --participant P01
   close-up window.
 - Flow: consent and background (first study only) -> task story and controls are shown -> per condition: 1 practice trial,
   2 scored trials (press Enter to start each), a 1-7 questionnaire -> final questions.
-- `--vib-pattern` turns the rumble into a pattern (steady, pulses, two-motor warning) instead of amplitude only; feel it first
-  with `python ..\src\bteleop\tools\test_dualsense.py --step 5`, and use the same setting for every participant of a study (it is
-  recorded in `session.json`).
+- The rumble is a pattern by default (soft hum, thumps, solid buzz); `--no-vib-pattern` makes it amplitude only. Feel
+  it first with `python ..\src\bteleop\tools\test_dualsense.py --step 5` (`check_gamepad.py --step 3` for an XInput pad), and use
+  the same setting for every participant of a study (it is recorded in `session.json`).
+- In the force-tracking conditions (`X`, `Xguide`) the robot holds 5 N: the trigger has no effect and there is no vibration
+  or resistance. That is the design, not a pad fault. `baseline` has no cues either.
 - Options on the pad restarts a trial, Circle ends it. `--trials N` changes the number of scored trials, `--no-practice`
   skips the practice trial, `--operator gamepad` or `keyboard` runs without a DualSense (saved in `results_test/`).
 - If a session stops, run the same command again: conditions that already have a questionnaire row are skipped.

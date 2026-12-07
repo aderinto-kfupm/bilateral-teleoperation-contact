@@ -28,7 +28,7 @@ The tables and figures in the three documents are generated, not typed. They com
 
 All seven instructor points are implemented and verified in simulation (report, Sec. II). The user studies are scripted and
 tested end to end with a scripted operator; **no human data has been collected**, so the paper and slides report the
-simulation results and the study design only. The optional vibration pattern (`--vib-pattern`) is unit-tested but has not
+simulation results and the study design only. The vibration pattern (on by default, `--no-vib-pattern`) is unit-tested but has not
 been felt on the real pad.
 
 ## Notes

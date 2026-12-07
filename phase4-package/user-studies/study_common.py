@@ -138,8 +138,11 @@ def briefing_payload(study, operator="dualsense", timeout=None):
     """What the participant reads before the study: situation, objective, how, and the ways to fail."""
     fails = [study.fail_force, study.fail_contact, study.fail_path, study.fail_end.format(limit=time_limit(study, timeout))]
     situation = study.story.removeprefix("SCENARIO: ")
+    how = study.task
+    if any(METHODS[c][0].force_track for c in study.conditions):
+        how += " When the robot handles the pressing, the trigger does nothing and you feel no vibration."
     return dict(title=study.title, image=study.surface, situation=situation[:1].upper() + situation[1:],
-                objective=study.objective, how=study.task, fails=[f for f in fails if f],
+                objective=study.objective, how=how, fails=[f for f in fails if f],
                 controls=CONTROLS.get(operator, CONTROLS["dualsense"]))
 
 
@@ -397,9 +400,9 @@ def run_study(study):
                     help="gamepad = generic Xbox-style/8BitDo pad (rumble, no trigger resistance): testing only")
     ap.add_argument("--trials", type=int, default=2, help="scored trials per condition (default 2)")
     ap.add_argument("--no-practice", action="store_true", help="skip the practice trial before each condition")
-    ap.add_argument("--vib-pattern", action="store_true",
-                    help="rumble as a pattern (steady, pulses, two-motor warning) instead of amplitude only; "
-                         "use the same setting for every participant of a study")
+    ap.add_argument("--vib-pattern", action=argparse.BooleanOptionalAction, default=True,
+                    help="rumble as a pattern (soft hum, thumps, solid buzz); --no-vib-pattern = amplitude only. "
+                         "Use the same setting for every participant of a study")
     ap.add_argument("--timeout", type=float, default=None, help="trial time limit [s] (default: from the path length)")
     ap.add_argument("--dry-run", action="store_true",
                     help="no person, no window: scripted operator and random questionnaire answers (tests the flow)")

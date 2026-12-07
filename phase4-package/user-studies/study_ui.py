@@ -153,7 +153,10 @@ class App:
         names = [s.title for _, s in self.studies]
         self.study_var, self.pid_var = tk.StringVar(value=names[0] if names else ""), tk.StringVar()
         self.op_var, self.trials_var = tk.StringVar(value="dualsense"), tk.IntVar(value=2)
-        self.practice_var, self.vib_var = tk.BooleanVar(value=True), tk.BooleanVar(value=False)
+        self.practice_var, self.vib_var = tk.BooleanVar(value=True), tk.BooleanVar(value=True)
+        self.surface_var, self.assist_var = tk.StringVar(value="plate"), tk.BooleanVar(value=True)
+        self.limit_var, self.hold_var = tk.BooleanVar(value=True), tk.BooleanVar(value=False)
+        self.haptics_var = tk.BooleanVar(value=True)
         self.hint_var, self.story_var = tk.StringVar(), tk.StringVar()
         row = 0
 
@@ -196,9 +199,9 @@ class App:
         tk.Spinbox(of, from_=1, to=5, textvariable=self.trials_var, width=3, font=FONT).pack(side="left", padx=(6, 16))
         tk.Checkbutton(of, text="practice trial first", variable=self.practice_var, bg=BG, font=FONT, activebackground=BG).pack(side="left")
         row += 1
-        tk.Checkbutton(f, text="Vibration pattern (steady, pulses, warning) instead of amplitude only. Use the same setting for every "
-                       "participant of a study.", variable=self.vib_var, bg=BG, font=("Segoe UI", 10), activebackground=BG,
-                       wraplength=640, justify="left").grid(row=row, column=1, columnspan=2, sticky="w")
+        tk.Checkbutton(f, text="Vibration pattern: soft hum when touching, thumps when pressing hard, solid buzz when too hard. Use "
+                       "the same setting for every participant of a study.", variable=self.vib_var, bg=BG, font=("Segoe UI", 10),
+                       activebackground=BG, wraplength=640, justify="left").grid(row=row, column=1, columnspan=2, sticky="w")
         row += 1
         bf = tk.Frame(f, bg=BG)
         bf.grid(row=row, column=0, columnspan=3, sticky="w", pady=(18, 4))
@@ -212,6 +215,23 @@ class App:
         bf2.grid(row=row, column=0, columnspan=3, sticky="w", pady=4)
         self.button(bf2, "Open results folder", lambda: open_path(self.root_for())).pack(side="left", padx=(0, 10))
         self.button(bf2, "Analyze results", self.analyze).pack(side="left", padx=4)
+        row += 1
+        pf = tk.LabelFrame(f, text="Free practice: try the supports (not study data; uses the controller chosen above)", bg=BG,
+                           fg=DARK, font=FONT_B, padx=10, pady=4)
+        pf.grid(row=row, column=0, columnspan=3, sticky="ew", pady=(8, 0))
+        for k, (text, var) in enumerate((("Help me stay on the line", self.assist_var),
+                                         ("Stop me going too deep (10 N limit)", self.limit_var),
+                                         ("Hold the pressure for me (5 N, no trigger or vibration)", self.hold_var),
+                                         ("Vibration and trigger feedback", self.haptics_var))):
+            tk.Checkbutton(pf, text=text, variable=var, bg=BG, font=("Segoe UI", 10), activebackground=BG).grid(
+                row=k // 2, column=k % 2, sticky="w", padx=(0, 16))
+        go = tk.Frame(pf, bg=BG)
+        go.grid(row=2, column=0, columnspan=2, sticky="w", pady=(4, 2))
+        tk.Label(go, text="surface", bg=BG, font=FONT).pack(side="left")
+        ttk.Combobox(go, textvariable=self.surface_var, values=["plate", "slope", "cylinder", "dome", "wall"], state="readonly",
+                     font=FONT, width=10).pack(side="left", padx=(6, 12))
+        self.practice_btn = self.button(go, "Start free practice", self.start_practice)
+        self.practice_btn.pack(side="left")
         row += 1
         self.env_label = tk.Label(f, bg=BG, font=("Segoe UI", 10), anchor="w", justify="left", wraplength=700)
         self.env_label.grid(row=row, column=0, columnspan=3, sticky="w", pady=(14, 0))
@@ -234,6 +254,7 @@ class App:
         self.env_label.configure(text=text, fg=GREEN if ok and not self.err else RED)
         if not ok or self.err:
             self.start_btn.configure(state="disabled")
+            self.practice_btn.configure(state="disabled")
 
     def study(self):
         name = self.study_var.get()
@@ -335,10 +356,26 @@ class App:
                "--trials", str(self.trials_var.get()), "--ui", "--out", str(root)]
         if not self.practice_var.get():
             cmd.append("--no-practice")
-        if self.vib_var.get():
-            cmd.append("--vib-pattern")
+        if not self.vib_var.get():
+            cmd.append("--no-vib-pattern")
         self.operator = self.op_var.get()
         self.launch(cmd, f"{st.title}   |   participant {pid}", "Starting... (the simulation window opens in a moment)")
+
+    def start_practice(self):
+        if self.proc and self.proc.poll() is None:
+            return
+        cmd = [sys.executable, "-u", str(HERE / "practice.py"), "--surface", self.surface_var.get(), "--operator", self.op_var.get()]
+        for var, flag, when_on in ((self.assist_var, "--path-assist", True), (self.hold_var, "--force-hold", True),
+                                   (self.limit_var, "--no-force-limit", False), (self.haptics_var, "--no-haptics", False),
+                                   (self.vib_var, "--no-vib-pattern", False)):
+            if var.get() == when_on:
+                cmd.append(flag)
+        self.operator = self.op_var.get()
+        self.launch(cmd, "Free practice", "")
+        self.mode = "practice"
+        end, restart = {"gamepad": ("B", "Start"), "keyboard": ("Q", "R")}.get(self.operator, ("Circle", "Options"))
+        self.big("Free practice running", f"Use the controller and the simulation window.\n\n{end} ends it, {restart} restarts it.")
+        self.root.iconify()
 
     def test_run(self):
         script, st = self.study()
@@ -435,7 +472,10 @@ class App:
             self.big("Session stopped", "What was already rated is saved. Start the same participant again to continue.", done=True)
         elif rc == 0:
             self.outcome = "ok"
-            if self.mode == "test":
+            if self.mode == "practice":
+                summary = [x.removeprefix("[practice] ") for x in self.log_lines if x.startswith("[practice]")]
+                self.big("Practice finished", "\n".join(summary), done=True)
+            elif self.mode == "test":
                 self.big("Test run finished", "The whole flow ran without errors. (See the log below.)", done=True)
             else:
                 self.big("Thank you!", f"The session is finished and saved in:\n{self.root_for(self.operator)}", done=True)
