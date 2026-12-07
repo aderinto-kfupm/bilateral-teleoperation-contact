@@ -9,7 +9,9 @@ src/python/teleop/
   run.py              scenarios, operators, per-step logging, metrics, plots, GUI overlay
   pilot.py            Phase 3 pilot sweep (push depth x scenario)
   render.py           offscreen render of the scene for the reports
+  tune.py             gain sweep (admittance + virtual feedback) -> results/<stamp>/tune.{csv,json}, figures/tune.pdf
   tests/test_controller.py  4 self-checks of the control law against an ideal spring wall (no PyBullet)
+  tests/test_scene.py       geometry check of the sinusoidal heightfield (needs PyBullet)
 ```
 
 ## Quick start
@@ -36,7 +38,8 @@ $env:PYTHONPATH = "src\python"
 & $PY -m teleop.run --scenario C --gui                           # watch one scenario in real time
 & $PY -m teleop.run --scenario C --operator dualsense --gui      # drive it yourself with the PS5 controller
 ```
-`--scenario` takes `baseline A B C X Xfixed Xoracle`, or `planar` / `curved` / `all`. Each run takes about 1 s of wall time headless.
+`--scenario` takes `baseline A B C X Xfixed Xoracle W Wfixed Woracle`, or `planar` / `curved` / `wavy` / `all`. Each run takes about 1 s of wall time headless.
+`python -m teleop.tune` sweeps the admittance and virtual-feedback gains (about 10 min, headless; part of `make reproduce`).
 
 ## Scenarios (report Sec. VII-B)
 
@@ -49,6 +52,9 @@ $env:PYTHONPATH = "src\python"
 | `X` | curved (R = 0.3 m) | on | virtualized | yes | extension: `f_des` = 5 N + online normal estimate |
 | `Xfixed` | curved | on | virtualized | yes | extension ablation: normal fixed to +z |
 | `Xoracle` | curved | on | virtualized | yes | upper bound: ground-truth normal |
+| `W` | wavy (crest, trough, crest) | on | virtualized | yes | extension on a second geometry: `z = a cos(k(x - 0.45))`, a = 15 mm, period 0.2 m, so the path is convex, concave, convex; online normal estimate |
+| `Wfixed` | wavy | on | virtualized | yes | ablation: normal fixed to +z |
+| `Woracle` | wavy | on | virtualized | yes | upper bound: ground-truth contact normal |
 
 ## What you can observe
 
@@ -73,12 +79,19 @@ Failure = peak normal force > 20 N, contact loss > 1 s, joint-limit hit, or time
 | **Paper claim**: feedback shows intent, force stays bounded | in C the virtual feedback climbs to about 42 N while the real force stays at about 10 N (`C.png`, top panel) | reproduced |
 | **H1** virtualized feedback is smoother | cue variation `cue_hf_rms`: A 1.27 -> B 0.61 (scripted); 1.23 -> 0.52 (reactive) | supported (cue signal). Operator-command oscillation is equal (0.01) because the operator model is simple |
 | **H4** normal estimation helps on curved surfaces | RMS force error vs 5 N: `X` **0.28 N**, `Xfixed` 1.30 N, `Xoracle` 0.39 N. Mean normal error 1.8 deg vs 9.4 deg (fixed) | supported |
+| **H4** on a second geometry (wavy, convex + concave) | RMS force error vs 5 N: `W` **1.01 N**, `Wfixed` 2.74 N, `Woracle` 0.71 N. Mean normal error 2.9 deg vs 16.4 deg (fixed). Same ordering as the cylinder; absolute errors are about 3x larger because the heightfield facets add force noise (1 N std against 0.23 N) | supported |
+| **Gain tuning** (`teleop.tune`, 81-point grid over `KP`, `Md`, `zeta`, `Dh`; `Kh = KP`) | All 81 runs succeed; 39 keep the scripted-operator peak force <= 11 N (1.1 `f_th`). Selected `KP` 1500, `Md` 2, `zeta` 1.5 (`KD` 164), `Dh` 10 against the shipped `zeta` 1.0, `Dh` 25: cue variation 0.52 -> 0.38, curved-surface force error 0.28 -> 0.23 N, peak 10.64 -> 10.96 N. Identical over seeds 0-9 (std <= 0.004). `Params` defaults are **not** changed | selected gains are an option, not adopted |
 | **H3** haptics vs visual-only | not testable with a model operator; needs the DualSense with a human (`--operator dualsense`, baseline vs A-C) | open |
 | Real-time margin | max control step 0.9 ms against a 4.17 ms period | ok |
 
 ## Decisions and deviations you should know about
 
 - **Soft contact is deliberate.** Surface and probe get `contactStiffness`, giving a clean linear spring: effective `Ke` = 5000 N/m (half the per-body 1e4, Bullet combines the two in series). This is what makes the paper's `K_eq` formula (Eq. 9) usable. `Params.Ke` must match; if you change `Scene(Ke=...)`, set `Params.Ke = Ke/2`.
+- **Heightfield contact stiffness is calibrated, not nominal.** The sinusoidal surface is a PyBullet heightfield, and the probe touches 3-4 triangles at once; each adds its own spring, so with the plane's stiffness the net was 12.9 N/mm (spread 8-17.5) instead of 5. `WAVE_KS` in `scene.py` lowers the per-body stiffness until the measured force per penetration matches 5 N/mm (median 4.9-5.0, 10th-90th percentile 4.4-5.7). The plane and cylinder are single-point contacts and need no correction. After changing the heightfield sampling or `Ke`, re-measure force / penetration from a `W` run.
+- **Cue variation is not comparable across surfaces.** The facets leave about 1 N of force noise on the wavy surface (0.23 N on the cylinder), so `cue_hf_rms` there (1.1-2.0) cannot be set against the cylinder's (about 0.5). Compare scenarios on the same surface only.
+- **H1 command oscillation cannot be separated with the model operators.** The vertical command `u_z` is non-zero for only about a fifth of the trace, and the reactive operator barely changes it between A and B, so `cmd_osc_rms` reads about 0.01 for both. The metric is well defined; the operator model gives it nothing to measure. It needs a human at the controller (same dependency as H3).
+- **How to read the tuning result.** Cue variation falls monotonically with more damping (`zeta`), more mass (`Md`) and lower `Dh`, so it has no interior optimum; the limit on peak force (11 N, the slack `tests/test_controller.py` already uses) is what stops the sweep, and the selected point moves if that limit moves. `Dh` only reshapes the cue (peak force and curved-surface error are identical across `Dh`). `KP` = 750 never meets the force limit. Peak force varies by only about 1 N over the whole grid, because saturation, not the gains, bounds it. The seed only perturbs the tangential tremor, so the 10-seed agreement shows the result is deterministic, not that it is robust to other operator behaviour, surfaces or stiffness.
+- **Tuning on the H1 metric.** The sweep minimises `cue_hf_rms`, which is also H1's evidence. If tuned gains are adopted, scenario A (feedback from measured force, no `Kh`/`Dh`) is unaffected while B and C get smoother, which flatters H1. Report H1 with the shipped gains, or tune on a different objective.
 - **Rest position estimate.** The paper takes `p_e` as the last compliant command when saturation starts. That command already sits `fn/Ke` inside the spring, so the force settled at 12.4 N instead of 10 N. `Params.rest_correction=True` (default) adds `fn/Ke`; set it to `False` for the paper-literal behaviour.
 - **Saturation release.** The paper does not say when saturation ends. Here it releases once the force is under half of `f_th` and the operator reference is no deeper than the saturation value.
 - **Extension force tracking** uses the admittance plus an outer integral loop on the normal force error (`k_force`). The admittance alone only reaches `f_des/KP` past its reference and lost contact on the falling dome (found in testing).

@@ -98,7 +98,7 @@ python tests\test_controller.py     :: controller self-check only
 
 Each run writes `<scenario>.csv` (full trace), `<scenario>.png` (dashboard), `summary.csv` and
 `summary.json` to `results\<stamp>\` or the `--outdir` folder. All options: `python -m teleop.run --help`.
-With `make` (Git Bash/Linux; Windows: `winget install ezwinports.make`): `make sim`, `make reproduce`,
+With `make` (Git Bash/Linux; Windows: `winget install ezwinports.make`): `make sim`, `make reproduce` (all scenarios, then the gain sweep; writes `figures/tune.pdf`),
 `make pilot`, `make figures`, `make test`, `make lint`, `make paper` (builds `writeup/main.pdf`).
 
 ## Results so far
