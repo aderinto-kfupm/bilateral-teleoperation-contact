@@ -56,3 +56,35 @@ pre { background: var(--light); padding: 8px 12px; overflow: auto; font: 14px Co
 #hud { position: absolute; left: 10px; bottom: 6px; margin: 0; padding: 4px 10px; background: rgba(255, 255, 255, .8); border-radius: 4px; }
 #log { max-height: 220px; background: #fff; border: 1px solid var(--light); }
 dialog { width: min(960px, 94vw); border: 0; border-radius: 8px; background: var(--bg); }
+
+/* home and header */
+header h1 a, header nav a { color: #fff; text-decoration: none; }
+header nav { display: flex; gap: 18px; }
+header nav a { color: var(--light); }
+header nav a:hover { text-decoration: underline; }
+#simsetup { max-width: 860px; }
+.choices { display: flex; flex-wrap: wrap; gap: 16px; margin: 18px 0; }
+.choice { flex: 1 1 320px; display: flex; flex-direction: column; gap: 8px; padding: 24px; background: var(--light); border: 2px solid var(--mid); border-radius: 8px; color: #111; text-decoration: none; }
+.choice b { font-size: 24px; color: var(--dark); }
+.choice:hover, .choice:focus-visible { border-color: var(--green); background: #D5EBDA; }
+
+/* simulation: view with the live panel beside it */
+.stage { display: flex; gap: 12px; align-items: flex-start; }
+.stage > #trial { flex: 1 1 auto; min-width: 0; }
+#panel { flex: 0 0 320px; }
+#panel dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 0 0 10px; }
+#panel dt { color: var(--grey); font-size: 14px; }
+#panel dd { margin: 0; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+#panel dd.high { color: var(--amber); }
+#panel dd.over { color: var(--red); }
+.chart { display: block; width: 100%; height: 170px; background: #fff; border: 1px solid var(--light); }
+.chart.whole { height: 260px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0; font-size: 13px; }
+.legend .fn { color: var(--dark); }
+.legend .est { color: #356A9E; }
+.legend .felt { color: #9A470A; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; font-size: 14px; width: 100%; }
+th, td { text-align: left; padding: 4px 10px; border-bottom: 1px solid var(--light); white-space: nowrap; }
+.download { color: var(--dark); }
+@media (max-width: 900px) { .stage { flex-direction: column; } .stage > #trial, #panel { flex: none; width: 100%; } }

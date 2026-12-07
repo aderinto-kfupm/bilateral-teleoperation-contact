@@ -4,6 +4,15 @@ Live at <https://studies.abdurrahmanaderinto.com>. The same study scripts and `b
 running **in the participant's browser** (Python through Pyodide, PyBullet compiled to WebAssembly). The server only
 serves files and stores results, so network delay never enters the control loop.
 
+## Pages
+
+- **Home**: choose Simulation or User studies.
+- **Simulation** (`#sim`), for demonstrations: pick a surface, a method (baseline, A, B, C, X), path help, and who drives
+  (DualSense, 8BitDo / Xbox pad, keyboard, or one of two automatic operators). Live force numbers and a chart during the
+  run; afterwards a table comparing the runs of this visit and a CSV download. Nothing is saved on the server, no code is
+  needed, and these numbers are never shown during a study.
+- **User studies** (`#studies`): the study manager described below. An experimenter link with `#code=...` opens it.
+
 ## Running a session
 
 1. Chrome or Edge on a computer. DualSense on a **USB cable**; close Steam, DS4Windows and DSX.

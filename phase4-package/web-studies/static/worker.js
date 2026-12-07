@@ -57,6 +57,7 @@ self.onmessage = async ({ data }) => {
   try {
     if (data.t === "init") await init(data);
     else if (data.t === "run") bridge.run(JSON.stringify(data.request));
+    else if (data.t === "sim") bridge.simulate(JSON.stringify(data.request));
     else if (data.t === "briefing") postMessage({ t: "preview", briefing: JSON.parse(bridge.briefing(data.script, data.operator)) });
     else if (data.t === "order") postMessage({ t: "order", pid: data.pid, text: bridge.order(data.script, data.pid) });
   } catch (e) {
