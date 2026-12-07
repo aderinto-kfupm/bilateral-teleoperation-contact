@@ -66,6 +66,7 @@ def _axis(v: float, deadzone: float) -> float:
 
 class Gamepad(Device):
     name = "gamepad"
+    _on = False                          # the last report sent had a motor running
 
     def __init__(self, haptic_cfg, haptics_on: bool = True, wait_s: float = 10.0, backend=None):
         self.cfg, self.haptics_on = haptic_cfg, haptics_on
@@ -110,9 +111,10 @@ class Gamepad(Device):
     def render(self, a_vib: float, a_trig: float) -> None:
         now = time.perf_counter()
         dt = now - self._last_out
-        if dt < 1.0 / self.cfg.rate_hz:
+        on = self.haptics_on and (a_vib > 0 or a_trig > 0)
+        if dt < 1.0 / self.cfg.rate_hz and (on or not self._on):     # rate limit, but never drop a switch-off
             return
-        self._last_out = now
+        self._last_out, self._on = now, on
         if not self.haptics_on:
             a_vib = a_trig = 0.0
         a_vib, a_trig = min(1.0, max(0.0, a_vib)), min(1.0, max(0.0, a_trig))
